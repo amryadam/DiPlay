@@ -10,6 +10,7 @@ import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.update.UpdateAvailability
 import com.shilapi.xcertplay.update.UpdateChecksums
+import com.shilapi.xcertplay.update.UpdateClient
 import com.shilapi.xcertplay.update.UpdateRelease
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
@@ -17,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -44,7 +46,14 @@ class ManualUpdateUiTest {
     private val application: Application = RuntimeEnvironment.getApplication()
     private val publicCopy = Uri.parse("content://media/external/downloads/42")
 
-    @After fun clear() = UpdateAvailability.clearAllForTest(application)
+    @Before fun enableUpdates() {
+        DiPlayActivity.updatesAvailableForNewActivity = true
+    }
+
+    @After fun clear() {
+        DiPlayActivity.updatesAvailableForNewActivity = UpdateClient.UPDATES_AVAILABLE
+        UpdateAvailability.clearAllForTest(application)
+    }
 
     @Test fun settingsAboutDisplaysInstalledVersionAndCheckAction() {
         val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()

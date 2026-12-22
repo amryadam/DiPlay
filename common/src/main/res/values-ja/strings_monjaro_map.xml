@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">他のアプリの上に重ねて表示を許可</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">ダッシュボード/HUD の地図は他のアプリの上に描画されます。地図を表示し、カメラや他のアプリの上でも表示し続けるため、DiPlay に他のアプリの上への表示を許可してください。</string>
+    <string name="settings_monjaro_cluster_map_target">地図の表示先</string>
+    <string name="settings_monjaro_cluster_map_target_driver">運転席画面</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_hide_cards">カードを隠す</string>
+    <string name="settings_monjaro_hide_cards_description">運転席画面の地図から曲がり角と走行のカードを外します。次回の接続で反映されます。</string>
+    <string name="settings_monjaro_hud_map_width">HUD ウィンドウ：幅</string>
+    <string name="settings_monjaro_hud_map_height">HUD ウィンドウ：高さ</string>
+    <string name="settings_monjaro_hud_map_x">HUD ウィンドウ：左オフセット</string>
+    <string name="settings_monjaro_hud_map_y">HUD ウィンドウ：上オフセット</string>
+    <string name="settings_monjaro_hud_map_zoom">HUD ズーム</string>
+    <string name="settings_monjaro_hud_map_pan_x">HUD 画像：左右にシフト</string>
+    <string name="settings_monjaro_hud_map_pan_y">HUD 画像：上下にシフト</string>
+    <string name="settings_monjaro_hud_map_soft">HUD 画像：エッジをぼかす</string>
+    <string name="settings_monjaro_hud_map_fit">HUD 画像</string>
+    <string name="settings_monjaro_hud_map_fit_fill">フィル（端を切り取る）</string>
+    <string name="settings_monjaro_hud_map_fit_contain">フィット（全体を表示）</string>
+    <string name="settings_monjaro_hud_map_reset">HUD ウィンドウをリセット</string>
+</resources>

@@ -9,6 +9,14 @@ import java.net.URL
 import java.net.URLConnection
 
 internal object UpdateClient {
+    /**
+     * Whether in-app update checks, background scheduling, downloads, and update UI are active.
+     *
+     * Off in this Monjaro fork: upstream GitHub releases are signed with a different key and do not
+     * include the Monjaro changes. Point [RELEASES_URL] at a matching release feed and set this
+     * constant to `true` to re-enable updates.
+     */
+    internal const val UPDATES_AVAILABLE = false
     internal const val RELEASES_URL =
         "https://api.github.com/repos/shihabal3amri/DiPlay/releases?per_page=3"
     private const val CONNECT_TIMEOUT_MILLIS = 10_000
@@ -23,7 +31,9 @@ internal object UpdateClient {
         accept: String?,
         userAgent: String,
         openConnection: (URL) -> URLConnection = { it.openConnection() },
+        updatesAvailable: Boolean = UPDATES_AVAILABLE,
     ): String {
+        if (!updatesAvailable) throw IOException("In-app updates are disabled in this build")
         val connection = openConnection(URL(url)) as? HttpURLConnection
             ?: throw IOException("Request to $url did not open an HTTP connection")
         try {
@@ -47,8 +57,10 @@ internal object UpdateClient {
         url: String,
         destination: File,
         openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+        updatesAvailable: Boolean = UPDATES_AVAILABLE,
         onProgress: (Long, Long?) -> Unit,
     ) {
+        if (!updatesAvailable) throw IOException("In-app updates are disabled in this build")
         destination.parentFile?.mkdirs()
         val connection = openConnection(URL(url))
         try {

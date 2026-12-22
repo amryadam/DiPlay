@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">允許顯示在其他應用程式上層</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">儀表板/HUD 地圖繪製在其他應用程式上層。請允許 DiPlay 顯示在其他應用程式上層，使地圖得以顯示，並在相機或其他應用程式之上保持顯示。</string>
+    <string name="settings_monjaro_cluster_map_target">地圖顯示在</string>
+    <string name="settings_monjaro_cluster_map_target_driver">駕駛員螢幕</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_hide_cards">隱藏卡片</string>
+    <string name="settings_monjaro_hide_cards_description">從駕駛員螢幕地圖中移除轉彎和行程卡片。下次連線時生效。</string>
+    <string name="settings_monjaro_hud_map_width">HUD 視窗：寬度</string>
+    <string name="settings_monjaro_hud_map_height">HUD 視窗：高度</string>
+    <string name="settings_monjaro_hud_map_x">HUD 視窗：左偏移</string>
+    <string name="settings_monjaro_hud_map_y">HUD 視窗：上偏移</string>
+    <string name="settings_monjaro_hud_map_zoom">HUD 縮放</string>
+    <string name="settings_monjaro_hud_map_pan_x">HUD 畫面：左右移動</string>
+    <string name="settings_monjaro_hud_map_pan_y">HUD 畫面：上下移動</string>
+    <string name="settings_monjaro_hud_map_soft">HUD 畫面：邊緣柔化</string>
+    <string name="settings_monjaro_hud_map_fit">HUD 畫面</string>
+    <string name="settings_monjaro_hud_map_fit_fill">填滿（裁切邊緣）</string>
+    <string name="settings_monjaro_hud_map_fit_contain">適應（顯示完整畫面）</string>
+    <string name="settings_monjaro_hud_map_reset">重設 HUD 視窗</string>
+</resources>

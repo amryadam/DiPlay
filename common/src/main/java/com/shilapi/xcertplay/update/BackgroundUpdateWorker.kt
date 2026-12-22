@@ -21,9 +21,17 @@ internal object BackgroundUpdatePolicy {
     fun connectionBusy(hasSession: Boolean, active: Boolean): Boolean = hasSession && !active
 }
 
-internal class BackgroundUpdateWorker(context: Context, parameters: WorkerParameters) :
-    Worker(context, parameters) {
+internal class BackgroundUpdateWorker(
+    context: Context,
+    parameters: WorkerParameters,
+    private val updatesAvailable: Boolean = UpdateClient.UPDATES_AVAILABLE,
+) : Worker(context, parameters) {
+    // WorkManager's default WorkerFactory instantiates via the 2-argument constructor.
+    constructor(context: Context, parameters: WorkerParameters) :
+        this(context, parameters, UpdateClient.UPDATES_AVAILABLE)
+
     override fun doWork(): Result {
+        if (!updatesAvailable) return Result.success()
         if (!UpdateAvailability.backgroundChecksEnabled(applicationContext)) return Result.success()
         if (BackgroundUpdatePolicy.connectionBusy(
                 CarPlayBackgroundSession.hasSession(),
@@ -47,6 +55,7 @@ internal class BackgroundUpdateWorker(context: Context, parameters: WorkerParame
                 installedVersion = installedVersion,
                 userAgent = "DiPlay/$installedVersion",
                 openConnection = network::openConnection,
+                updatesAvailable = updatesAvailable,
             )
             if (release == null) UpdateAvailability.clear(applicationContext)
             else UpdateAvailability.save(applicationContext, release)
@@ -71,14 +80,24 @@ internal class BackgroundUpdateWorker(context: Context, parameters: WorkerParame
 }
 
 internal object BackgroundUpdateScheduler {
-    private const val PERIODIC_WORK = "diplay-periodic-update-check"
-    private const val OPEN_WORK = "diplay-open-update-check"
+    internal const val PERIODIC_WORK = "diplay-periodic-update-check"
+    internal const val OPEN_WORK = "diplay-open-update-check"
 
-    fun schedule(context: Context) {
+    fun schedule(
+        context: Context,
+        updatesAvailable: Boolean = UpdateClient.UPDATES_AVAILABLE,
+        workManager: (Context) -> WorkManager = { WorkManager.getInstance(it.applicationContext) },
+    ) {
+        val manager = workManager(context)
+        if (!updatesAvailable) {
+            // Cancel any work previously enqueued by an upstream or earlier build.
+            manager.cancelUniqueWork(PERIODIC_WORK)
+            manager.cancelUniqueWork(OPEN_WORK)
+            return
+        }
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val manager = WorkManager.getInstance(context.applicationContext)
         val periodic = PeriodicWorkRequestBuilder<BackgroundUpdateWorker>(24, TimeUnit.HOURS, 6, TimeUnit.HOURS)
             .setConstraints(constraints)
             .setInitialDelay(10, TimeUnit.MINUTES)

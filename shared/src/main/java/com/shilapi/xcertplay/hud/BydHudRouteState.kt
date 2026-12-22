@@ -14,7 +14,7 @@ internal data class BydHudGuidance(
     val remainingAtMillis: Long? = null,
 )
 
-internal data class BydAppleManeuver(
+data class BydAppleManeuver(
     val distanceMeters: Int,
     val type: Int,
     val drivingSide: Int,
@@ -22,16 +22,27 @@ internal data class BydAppleManeuver(
     val remainingSeconds: Long? = null,
     val remainingMeters: Long? = null,
     val arrivalEpochSeconds: Long? = null,
+    /** Second entry of the current maneuver list (0x5201 field 0x0d), for a "then" hint. */
+    val nextType: Int? = null,
+    val nextDrivingSide: Int = 0,
+    /** Display-formatted step distance and unit from 0x5201 fields 0x0b and 0x0c. */
+    val stepDisplay: String = "",
+    val stepUnit: Int = -1,
+    /** Display-formatted remaining distance and unit from 0x5201 fields 0x08 and 0x09. */
+    val destDisplay: String = "",
+    val destUnit: Int = -1,
+    /** True once a step distance (0x5201 field 0x0a) was received on this route. */
+    val hasStepDistance: Boolean = false,
 )
 
-internal enum class BydHudRouteChange {
+enum class BydHudRouteChange {
     NONE,
     GUIDANCE,
     CLEAR,
 }
 
-/** Decodes the iAP2 route-guidance subset needed by the BYD windshield HUD and cluster. */
-internal class BydHudRouteState(
+/** Decodes the iAP2 route-guidance subset needed by the BYD windshield HUD, cluster and Monjaro HUD broadcasts. */
+class BydHudRouteState(
     private val nanoTime: () -> Long = System::nanoTime,
     private val staleRouteNs: Long = STALE_ROUTE_NS,
     private val emptyListHideNs: Long = EMPTY_LIST_HIDE_NS,
@@ -45,14 +56,31 @@ internal class BydHudRouteState(
     private val keepAcrossNoRoute: Boolean = false,
     private val noRouteHideNs: Long = NO_ROUTE_HIDE_NS,
     private val wallMillis: () -> Long = System::currentTimeMillis,
+    /** Fall back to the maneuver description (0x5202 field 2) for the road name when afterRoad is empty. */
+    private val descriptionAsRoad: Boolean = false,
+    /** Debounce NoRouteSet (0) and Arrived (2) before clearing the route; 0 clears immediately. */
+    private val endDelayNs: Long = 0L,
+    /** Pick the lowest cached maneuver index when 0x5202 arrives before 0x5201 selects one, and emit distance-only updates. */
+    private val fallbackToLowestManeuver: Boolean = false,
 ) {
-    private data class Maneuver(val type: Int, val drivingSide: Int, val afterRoad: String)
+    private data class Maneuver(
+        val type: Int,
+        val drivingSide: Int,
+        val afterRoad: String,
+        val description: String = "",
+    )
 
     private val maneuvers = mutableMapOf<Int, Maneuver>()
     private var routeActive = false
     private var activeIndex = -1
+    private var nextIndex = -1
     private var distanceMeters = 0
+    private var hasStepDistance = false
     private var currentRoad = ""
+    private var stepDisplay = ""
+    private var stepUnit = -1
+    private var destDisplay = ""
+    private var destUnit = -1
     private var arrivalEpochSeconds: Long? = null
     private var remainingSeconds: Long? = null
     private var remainingAtMillis: Long? = null
@@ -60,10 +88,16 @@ internal class BydHudRouteState(
     private var emptyListSinceNs: Long? = null
     private var lastRouteUpdateNs: Long? = null
     private var noRouteSinceNs: Long? = null
+    private var endingSinceNs: Long? = null
     private var holdingAcrossDrop = false
 
     fun accept(messageId: Int, payload: ByteArray): BydHudRouteChange {
         if (!validTlvs(payload)) return BydHudRouteChange.NONE
+        // An end that already came due belongs to the previous route: clear before storing new data.
+        if (endDelayNs > 0L) {
+            val ending = endingSinceNs
+            if (ending != null && nanoTime() - ending >= endDelayNs) clear()
+        }
         return when (messageId) {
             ROUTE_GUIDANCE_UPDATE -> parseRouteUpdate(payload)
             ROUTE_GUIDANCE_MANEUVER_UPDATE -> parseManeuverUpdate(payload)
@@ -71,7 +105,7 @@ internal class BydHudRouteState(
         }
     }
 
-    fun current(): BydHudGuidance? {
+    internal fun current(): BydHudGuidance? {
         val maneuver = activeManeuver() ?: return null
         val gaode = BydManeuverCodes.gaode(maneuver.type, maneuver.drivingSide)
         return BydHudGuidance(
@@ -88,18 +122,74 @@ internal class BydHudRouteState(
     /** Next maneuver as Apple sent it, for outputs with a richer icon set than the HUD. */
     fun currentApple(): BydAppleManeuver? {
         val maneuver = activeManeuver() ?: return null
+        val next = maneuvers[nextIndex]
         return BydAppleManeuver(
-            distanceMeters, maneuver.type, maneuver.drivingSide,
-            roadFor(maneuver), remainingSeconds, remainingMeters, arrivalEpochSeconds,
+            distanceMeters = distanceMeters,
+            type = maneuver.type,
+            drivingSide = maneuver.drivingSide,
+            road = roadFor(maneuver),
+            remainingSeconds = remainingSeconds,
+            remainingMeters = remainingMeters,
+            arrivalEpochSeconds = arrivalEpochSeconds,
+            nextType = next?.type,
+            nextDrivingSide = next?.drivingSide ?: 0,
+            stepDisplay = stepDisplay,
+            stepUnit = stepUnit,
+            destDisplay = destDisplay,
+            destUnit = destUnit,
+            hasStepDistance = hasStepDistance,
         )
+    }
+
+    /**
+     * Current guidance snapshot for outputs that also emit distance-only updates before the first
+     * maneuver detail frame arrives (when [fallbackToLowestManeuver] is enabled).
+     */
+    fun currentHudSnapshot(): BydAppleManeuver? {
+        currentApple()?.let { return it }
+        if (!fallbackToLowestManeuver || !hasStepDistance || isExpired()) return null
+        val next = maneuvers[nextIndex]
+        return BydAppleManeuver(
+            distanceMeters = distanceMeters,
+            type = -1,
+            drivingSide = 0,
+            road = currentRoad,
+            remainingSeconds = remainingSeconds,
+            remainingMeters = remainingMeters,
+            arrivalEpochSeconds = arrivalEpochSeconds,
+            nextType = next?.type,
+            nextDrivingSide = next?.drivingSide ?: 0,
+            stepDisplay = stepDisplay,
+            stepUnit = stepUnit,
+            destDisplay = destDisplay,
+            destUnit = destUnit,
+            hasStepDistance = true,
+        )
+    }
+
+    /**
+     * Checks debounced end, empty-list timeout, and silence timeout against [nanoTime].
+     * Clears state and returns true when an active route expired.
+     */
+    fun expireIfDue(): Boolean {
+        if (!routeActive && !hasStepDistance) return false
+        if (!isExpired()) return false
+        clear()
+        return true
     }
 
     fun clear(): Boolean {
         val wasActive = routeActive
         routeActive = false
         activeIndex = -1
+        nextIndex = -1
         distanceMeters = 0
+        hasStepDistance = false
         currentRoad = ""
+        stepDisplay = ""
+        stepUnit = -1
+        destDisplay = ""
+        destUnit = -1
         arrivalEpochSeconds = null
         remainingSeconds = null
         remainingAtMillis = null
@@ -107,6 +197,7 @@ internal class BydHudRouteState(
         emptyListSinceNs = null
         lastRouteUpdateNs = null
         noRouteSinceNs = null
+        endingSinceNs = null
         holdingAcrossDrop = false
         maneuvers.clear()
         return wasActive
@@ -122,19 +213,29 @@ internal class BydHudRouteState(
         holdingAcrossDrop = true
     }
 
+    private fun isExpired(): Boolean {
+        val now = nanoTime()
+        val updated = lastRouteUpdateNs ?: return true
+        if (now - updated >= staleRouteNs) return true
+        val emptySince = emptyListSinceNs
+        if (emptySince != null && now - emptySince >= emptyListHideNs) return true
+        val noRouteSince = noRouteSinceNs
+        if (noRouteSince != null && now - noRouteSince >= noRouteHideNs) return true
+        val ending = endingSinceNs
+        if (ending != null && now - ending >= endDelayNs) return true
+        return false
+    }
+
     private fun activeManeuver(): Maneuver? {
         if (!routeActive || activeIndex < 0) return null
-        val updated = lastRouteUpdateNs ?: return null
-        if (nanoTime() - updated >= staleRouteNs) return null
-        val emptySince = emptyListSinceNs
-        if (emptySince != null && nanoTime() - emptySince >= emptyListHideNs) return null
-        val noRouteSince = noRouteSinceNs
-        if (noRouteSince != null && nanoTime() - noRouteSince >= noRouteHideNs) return null
+        if (isExpired()) return null
         return maneuvers[activeIndex]
     }
 
-    // The road the driver turns onto is what the next instruction is about; fall back to the current one.
-    private fun roadFor(maneuver: Maneuver): String = maneuver.afterRoad.ifEmpty { currentRoad }
+    // The road the driver turns onto is what the next instruction is about; fall back to description and current road.
+    private fun roadFor(maneuver: Maneuver): String = maneuver.afterRoad
+        .ifEmpty { if (descriptionAsRoad) maneuver.description else "" }
+        .ifEmpty { currentRoad }
 
     private fun parseRouteUpdate(data: ByteArray): BydHudRouteChange {
         // A teardown NoRouteSet is not fresh guidance. Do not let repeated teardown frames
@@ -152,10 +253,26 @@ internal class BydHudRouteState(
             noRouteSinceNs = null
             holdingAcrossDrop = false
         }
+        if (endDelayNs > 0L) {
+            var endState = false
+            forEachTlv(data) { type, value, valueLength ->
+                if (type == 0x01 && valueLength >= 1) {
+                    val s = data[value].toInt() and 0xff
+                    endState = s == 0 || s == 2
+                }
+            }
+            if (endState) {
+                val now = nanoTime()
+                lastRouteUpdateNs = now
+                if ((routeActive || hasStepDistance) && endingSinceNs == null) endingSinceNs = now
+                return BydHudRouteChange.NONE
+            }
+        }
         lastRouteUpdateNs = nanoTime()
         var state: Int? = null
         var distance: Int? = null
         var firstManeuver: Int? = null
+        var secondManeuver: Int? = null
         var listPresent = false
         forEachTlv(data) { type, value, valueLength ->
             when {
@@ -167,12 +284,17 @@ internal class BydHudRouteState(
                     remainingAtMillis = wallMillis()
                 }
                 type == 0x07 && valueLength >= 4 -> remainingMeters = u32(data, value)
+                type == 0x08 -> destDisplay = utf8(data, value, valueLength)
+                type == 0x09 && valueLength >= 1 -> destUnit = data[value].toInt() and 0xff
                 type == 0x0a && valueLength >= 4 -> {
                     distance = u32(data, value).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 }
+                type == 0x0b -> stepDisplay = utf8(data, value, valueLength)
+                type == 0x0c && valueLength >= 1 -> stepUnit = data[value].toInt() and 0xff
                 type == 0x0d -> {
                     listPresent = true
                     if (valueLength >= 2) firstManeuver = u16(data, value)
+                    if (valueLength >= 4) secondManeuver = u16(data, value + 2)
                 }
             }
         }
@@ -182,6 +304,7 @@ internal class BydHudRouteState(
         if (state == 0 || state == 2) {
             return if (clear()) BydHudRouteChange.CLEAR else BydHudRouteChange.NONE
         }
+        if (state != null && state!! > 0) endingSinceNs = null
         // The iPhone briefly sends an empty current list every few seconds and while rerouting. Keep the last
         // maneuver (and the cached 0x5202 details, which are never resent) and hide it only if the list stays
         // empty; the bridges' 1 s tick clears the outputs once current() turns null.
@@ -193,26 +316,51 @@ internal class BydHudRouteState(
         if (state != null) routeActive = true
         if (firstManeuver != null) {
             activeIndex = firstManeuver!!
+            nextIndex = secondManeuver ?: -1
             routeActive = true
         }
-        if (distance != null) distanceMeters = distance!!.coerceAtLeast(0)
+        if (distance != null) {
+            distanceMeters = distance!!.coerceAtLeast(0)
+            hasStepDistance = true
+        }
+        if (fallbackToLowestManeuver) {
+            if (activeIndex < 0 && maneuvers.isNotEmpty()) {
+                activeIndex = maneuvers.keys.min()
+                routeActive = true
+            }
+            if (hasStepDistance) routeActive = true
+            return if (currentHudSnapshot() != null) BydHudRouteChange.GUIDANCE else BydHudRouteChange.NONE
+        }
         return if (current() != null) BydHudRouteChange.GUIDANCE else BydHudRouteChange.NONE
     }
 
     private fun parseManeuverUpdate(data: ByteArray): BydHudRouteChange {
+        if (fallbackToLowestManeuver) lastRouteUpdateNs = nanoTime()
         var index: Int? = null
         var type: Int? = null
         var drivingSide = 0
         var afterRoad = ""
+        var description = ""
         forEachTlv(data) { id, value, valueLength ->
             when {
                 id == 0x01 && valueLength >= 2 -> index = u16(data, value)
+                id == 0x02 -> description = utf8(data, value, valueLength)
                 id == 0x03 && valueLength >= 1 -> type = data[value].toInt() and 0xff
                 id == 0x04 -> afterRoad = utf8(data, value, valueLength)
                 id == 0x08 && valueLength >= 1 -> drivingSide = data[value].toInt() and 0xff
             }
         }
-        if (index != null && type != null) maneuvers[index!!] = Maneuver(type!!, drivingSide, afterRoad)
+        if (index != null && type != null) {
+            maneuvers[index!!] = Maneuver(type!!, drivingSide, afterRoad, description)
+            if (fallbackToLowestManeuver) emptyListSinceNs = null
+        }
+        if (fallbackToLowestManeuver) {
+            if (activeIndex < 0 && maneuvers.isNotEmpty()) {
+                activeIndex = maneuvers.keys.min()
+                routeActive = true
+            }
+            return if (currentHudSnapshot() != null) BydHudRouteChange.GUIDANCE else BydHudRouteChange.NONE
+        }
         return if (current() != null) BydHudRouteChange.GUIDANCE else BydHudRouteChange.NONE
     }
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">아래로 쓸기</string>
+    <string name="settings_monjaro_gesture_slot_up">위로 쓸기</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">왼쪽 가장자리에서 쓸기</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">오른쪽 가장자리에서 쓸기</string>
+    <string name="settings_monjaro_gesture_slot_long_press">길게 누르기(손가락 고정)</string>
+    <string name="settings_monjaro_gesture_action_off">끔</string>
+    <string name="settings_monjaro_gesture_action_quick">빠른 설정</string>
+    <string name="settings_monjaro_gesture_action_general">일반 설정</string>
+    <string name="settings_monjaro_gesture_action_map">HUD 또는 운전자 화면에 지도 표시/숨기기</string>
+    <string name="settings_monjaro_gesture_action_bars">시스템 바 잠시 표시</string>
+    <string name="settings_monjaro_gesture_action_dim">화면 어둡게</string>
+    <string name="settings_monjaro_gesture_action_reconnect">CarPlay 다시 연결</string>
+    <string name="settings_monjaro_gesture_action_day_night">주간 / 야간 전환</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">음악 재생 / 일시정지</string>
+    <string name="settings_monjaro_gesture_action_mute">음소거 / 해제</string>
+    <string name="settings_monjaro_gesture_action_car_home">차량 홈 화면 (CarPlay 연결 유지)</string>
+    <string name="settings_monjaro_gesture_actions_hint">위의 손가락 수는 다섯 가지 제스처 모두에 적용됩니다. 가장자리 쓸기는 화면 바깥 가장자리에서 시작해 가운데로 움직입니다. 어둡게 해도 터치는 통과하며 세션이 끝나면 해제됩니다. 변경은 즉시 적용됩니다.</string>
+</resources>

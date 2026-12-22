@@ -546,4 +546,60 @@ class AirPlayInfoPlistTest {
         assertEquals(0x70004154, telephony(on.forTransport(wireless = true))["audioInputFormats"])
         assertEquals(on.copy(callAtCallRate = false), on.forTransport(wireless = true))
     }
+
+    @Test
+    fun voiceLossRecoverySetsVoiceLatenciesOnlyWhenEnabled() {
+        val base = AirPlayConfig(
+            deviceName = "test",
+            deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:02",
+            sourceVersion = "366.0",
+            main = AirPlayDisplayConfig(widthPixels = 1280, heightPixels = 720),
+        )
+        assertFalse(base.voiceLossRecovery)
+
+        fun latencies(config: AirPlayConfig): List<Map<*, *>> =
+            (AirPlayInfoPlist.build(config)["audioLatencies"] as List<*>).map { it as Map<*, *> }
+
+        // Default (flag off): every latency entry stays at 0 us.
+        val offEntries = latencies(base)
+        assertEquals(9, offEntries.size)
+        for (entry in offEntries) {
+            assertEquals(0L, entry["inputLatencyMicros"])
+            assertEquals(0L, entry["outputLatencyMicros"])
+        }
+
+        // Flag on: only type 100 telephony and speechRecognition advertise 60 ms input / 35 ms output.
+        val onEntries = latencies(base.copy(voiceLossRecovery = true))
+        assertEquals(9, onEntries.size)
+        val voiceEntries = onEntries.filter {
+            it["type"] == 100 && (it["audioType"] == "telephony" || it["audioType"] == "speechRecognition")
+        }
+        assertEquals(2, voiceEntries.size)
+        for (entry in voiceEntries) {
+            assertEquals(60_000L, entry["inputLatencyMicros"])
+            assertEquals(35_000L, entry["outputLatencyMicros"])
+        }
+        val otherEntries = onEntries.filterNot { it in voiceEntries }
+        assertEquals(7, otherEntries.size)
+        for (entry in otherEntries) {
+            assertEquals(0L, entry["inputLatencyMicros"])
+            assertEquals(0L, entry["outputLatencyMicros"])
+        }
+    }
+
+    @Test
+    fun voiceLossRecoveryIsWirelessOnlyInForTransport() {
+        val on = AirPlayConfig(
+            deviceName = "test",
+            deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:02",
+            sourceVersion = "366.0",
+            main = AirPlayDisplayConfig(widthPixels = 1280, heightPixels = 720),
+            voiceLossRecovery = true,
+        )
+        assertTrue(on.forTransport(wireless = true).voiceLossRecovery)
+        assertFalse(on.forTransport(wireless = false).voiceLossRecovery)
+        assertEquals(on.copy(voiceLossRecovery = false), on.forTransport(wireless = false))
+    }
 }

@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.airplay
 import android.util.Log
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -117,6 +118,8 @@ class AirPlaySession(
     private var clusterStreamSetups = 0
     @Volatile private var mainScreenToken: Any? = null
     @Volatile private var mainFrameRendered = false
+    @Volatile private var lastNightMode: Boolean? = null
+    @Volatile private var clusterThemeThread: Thread? = null
     // Activity 重建后仍可判断当前会话的中控主视频是否已经出帧。
     val hasRenderedMainFrame: Boolean get() = mainFrameRendered && !closed.get()
     @Volatile private var audioReceived = false
@@ -199,6 +202,8 @@ class AirPlaySession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        clusterThemeThread?.interrupt()
+        clusterThemeThread = null
         videoControlStreamIds = emptySet()
         mainScreenToken = null
         clearClusterContent()
@@ -292,6 +297,7 @@ class AirPlaySession(
         val uiSent = sendCommand(mapOf("type" to "showUI", "params" to mapOf("uuid" to uuid, "url" to url)))
         val sent = uiSent && clusterStream == content.stream && !closed.get() &&
             sendCommand(mapOf("type" to "forceKeyFrame", "params" to mapOf("uuid" to uuid)))
+        if (sent && MonjaroHeadUnit.detected) refreshNightModeForCluster()
         return synchronized(clusterContentLock) {
             val current = clusterContent ?: return false
             if (closed.get() || current.stream != content.stream || clusterStream != content.stream) {
@@ -482,8 +488,26 @@ class AirPlaySession(
     }
 
     fun setNightMode(night: Boolean): Boolean = synchronized(eventWriteLock) {
+        lastNightMode = night
         pendingNightMode = night
         sendPendingNightModeLocked()
+    }
+
+    private fun refreshNightModeForCluster() {
+        val night = lastNightMode ?: return
+        debugLog("Cluster map: theme refresh, ${if (!night) "dark" else "light"} then ${if (night) "dark" else "light"}")
+        setNightMode(!night)
+        clusterThemeThread?.interrupt()
+        val thread = Thread({
+            try {
+                Thread.sleep(CLUSTER_THEME_REFRESH_MILLIS)
+                if (closed.get() || lastNightMode != !night) return@Thread
+                setNightMode(night)
+            } catch (_: InterruptedException) {
+            }
+        }, "airplay-cluster-theme").apply { isDaemon = true }
+        clusterThemeThread = thread
+        thread.start()
     }
 
     private fun sendPendingNightModeLocked(): Boolean {
@@ -1185,6 +1209,7 @@ class AirPlaySession(
         const val ZOOM_DIRECTION_IN = 0
         const val ZOOM_DIRECTION_OUT = 1
         const val EVENT_READY_POLL_MILLIS = 25L
+        const val CLUSTER_THEME_REFRESH_MILLIS = 300L
         const val EVENT_CONNECTION_MISSING_MILLIS = 10_000L
         const val NANOS_PER_MILLISECOND = 1_000_000L
     }

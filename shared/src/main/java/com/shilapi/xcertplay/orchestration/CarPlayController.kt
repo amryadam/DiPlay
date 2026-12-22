@@ -52,6 +52,7 @@ import com.shilapi.xcertplay.network.diagnosticSummary
 import com.shilapi.xcertplay.network.CarPlayVpnService
 import com.shilapi.xcertplay.network.LocalOnlyHotspotManager
 import com.shilapi.xcertplay.network.ManualHotspotManager
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import com.shilapi.xcertplay.network.ExistingWifiManager
 import com.shilapi.xcertplay.network.HotspotAddressPolicy
 import com.shilapi.xcertplay.network.HotspotAddressRecovery
@@ -472,7 +473,7 @@ class CarPlayController(
             }
             // Settings → Advanced → Video and audio (#1343).
             CarMusicLinkDrop.start(appContext, this@CarPlayController,
-                enabled = btPrefs.getBoolean("car_music_link_drop", false),
+                enabled = carMusicLinkDropEnabled(btPrefs),
                 carBluetoothAudio = airPlayConfig.disableAudioOutput, address = sessionIphone,
                 stillActive = { !closed && activeSession === session && !session.isClosed }) { debugLog(it) }
             if (replacement) restoreDashboardContent(session)
@@ -1044,7 +1045,8 @@ class CarPlayController(
 
     // Each new cluster stream starts with the map drawn (its initialURL); send only real changes.
     private fun applyClusterUi(requestedShown: Boolean) = synchronized(clusterUiLock) {
-        val shown = requestedShown && !com.shilapi.xcertplay.airplay.ClusterPlayerSettings.enabled(appContext)
+        val filtered = BydNavigationOutputs.clusterUiFilter?.invoke(requestedShown) ?: requestedShown
+        val shown = filtered && !com.shilapi.xcertplay.airplay.ClusterPlayerSettings.enabled(appContext)
         val session = activeSession ?: return@synchronized
         val stream = session.clusterStream.takeIf { it > 0 } ?: return@synchronized
         if (clusterUiStream != session to stream) {
@@ -1582,8 +1584,9 @@ class CarPlayController(
                 if (!isStaleWirelessRun(generation)) startedHotspot?.onCarPlayConfirmed()
             }
             wirelessAirPlayHandshake.begin(generation)
-            val preferredFamily = HotspotAddressPolicy.parseFamily(
-                appContext.getSharedPreferences(WIRELESS_PREFS, Context.MODE_PRIVATE)
+            val preferredFamily = preferredWirelessAddressFamily(
+                wirelessIpv4Only = config.wirelessIpv4Only,
+                storedFamily = appContext.getSharedPreferences(WIRELESS_PREFS, Context.MODE_PRIVATE)
                     .getString(HOTSPOT_FAMILY_PREFERENCE_KEY, null),
             )
             val addressRecovery = HotspotAddressRecovery(
@@ -3453,7 +3456,7 @@ class CarPlayController(
      */
     private fun chooseWirelessAddressFamily(generation: Int, connectedOver: String? = null) =
         synchronized(wirelessResourceLock) {
-            if (isStaleWirelessRun(generation)) return@synchronized
+            if (isStaleWirelessRun(generation) || config.wirelessIpv4Only) return@synchronized
             val published = wirelessPublishedAddress
             val alternate = published?.let { wirelessAddressRecovery?.nextFamily(it) }
             val from = published?.let(HotspotAddressPolicy::familyOf)
@@ -3863,5 +3866,13 @@ class CarPlayController(
         private const val WIRED_EXECUTOR_CLOSE_TIMEOUT_MILLIS = 20_000L
         private const val ADAPTER_ADDRESS_PLACEHOLDER = "02:00:00:00:00:00"
         private val BLUETOOTH_ADDRESS = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+
+        internal fun preferredWirelessAddressFamily(wirelessIpv4Only: Boolean, storedFamily: String?): String? =
+            if (wirelessIpv4Only) HotspotAddressPolicy.FAMILY_IPV4 else HotspotAddressPolicy.parseFamily(storedFamily)
+
+        internal fun carMusicLinkDropEnabled(
+            prefs: android.content.SharedPreferences,
+            monjaro: Boolean = MonjaroHeadUnit.detected,
+        ): Boolean = prefs.getBoolean("car_music_link_drop", monjaro)
     }
 }

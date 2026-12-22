@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Diğer uygulamaların üzerinde göstermeye izin ver</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">Gösterge paneli/HUD haritası diğer uygulamaların üzerine çizilir. Haritanın görünmesi ve kamera ya da diğer uygulamaların üzerinde kalması için DiPlay\'in diğer uygulamaların üzerinde görünmesine izin verin.</string>
+    <string name="settings_monjaro_cluster_map_target">Haritanın gösterildiği yer</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Sürücü ekranı</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_hide_cards">Kartları gizle</string>
+    <string name="settings_monjaro_hide_cards_description">Dönüş ve yolculuk kartlarını sürücü ekranı haritasından çıkarır. Sonraki bağlantıda uygulanır.</string>
+    <string name="settings_monjaro_hud_map_width">HUD penceresi: genişlik</string>
+    <string name="settings_monjaro_hud_map_height">HUD penceresi: yükseklik</string>
+    <string name="settings_monjaro_hud_map_x">HUD penceresi: soldan kaydırma</string>
+    <string name="settings_monjaro_hud_map_y">HUD penceresi: yukarıdan kaydırma</string>
+    <string name="settings_monjaro_hud_map_zoom">HUD yakınlaştırma</string>
+    <string name="settings_monjaro_hud_map_pan_x">HUD görüntüsü: sola/sağa kaydır</string>
+    <string name="settings_monjaro_hud_map_pan_y">HUD görüntüsü: yukarı/aşağı kaydır</string>
+    <string name="settings_monjaro_hud_map_soft">HUD görüntüsü: yumuşak kenarlar</string>
+    <string name="settings_monjaro_hud_map_fit">HUD görüntüsü</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Doldur (kenarları kırp)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Sığdır (görüntünün tamamı)</string>
+    <string name="settings_monjaro_hud_map_reset">HUD penceresini sıfırla</string>
+</resources>

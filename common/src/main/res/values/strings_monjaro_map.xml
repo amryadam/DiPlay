@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Allow display over other apps</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">The dashboard/HUD map is drawn over other apps. Allow DiPlay to display over other apps so the map shows and stays up behind the camera or other apps.</string>
+    <string name="settings_monjaro_cluster_map_target">Map shown on</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Driver screen</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_hide_cards">Hide cards</string>
+    <string name="settings_monjaro_hide_cards_description">Leaves the turn and trip cards out of the driver-screen map. Applies on the next connection.</string>
+    <string name="settings_monjaro_hud_map_width">HUD window: width</string>
+    <string name="settings_monjaro_hud_map_height">HUD window: height</string>
+    <string name="settings_monjaro_hud_map_x">HUD window: left offset</string>
+    <string name="settings_monjaro_hud_map_y">HUD window: top offset</string>
+    <string name="settings_monjaro_hud_map_zoom">HUD zoom</string>
+    <string name="settings_monjaro_hud_map_pan_x">HUD picture: shift left/right</string>
+    <string name="settings_monjaro_hud_map_pan_y">HUD picture: shift up/down</string>
+    <string name="settings_monjaro_hud_map_soft">HUD picture: soft edges</string>
+    <string name="settings_monjaro_hud_map_fit">HUD picture</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Fill (crop the edges)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Fit (whole picture)</string>
+    <string name="settings_monjaro_hud_map_reset">Reset HUD window</string>
+</resources>

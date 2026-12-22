@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Permitir exibir sobre outros apps</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">O mapa do painel/HUD é desenhado sobre outros apps. Permita que o DiPlay seja exibido sobre outros apps para que o mapa apareça e permaneça visível com a câmera ou outros apps.</string>
+    <string name="settings_monjaro_cluster_map_target">Mapa exibido em</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Tela do motorista</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_hide_cards">Ocultar cartões</string>
+    <string name="settings_monjaro_hide_cards_description">Remove os cartões de conversão e viagem do mapa na tela do motorista. Aplicado na próxima conexão.</string>
+    <string name="settings_monjaro_hud_map_width">Janela do HUD: largura</string>
+    <string name="settings_monjaro_hud_map_height">Janela do HUD: altura</string>
+    <string name="settings_monjaro_hud_map_x">Janela do HUD: deslocamento esquerdo</string>
+    <string name="settings_monjaro_hud_map_y">Janela do HUD: deslocamento superior</string>
+    <string name="settings_monjaro_hud_map_zoom">Zoom do HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">Imagem do HUD: deslocar esquerda/direita</string>
+    <string name="settings_monjaro_hud_map_pan_y">Imagem do HUD: deslocar cima/baixo</string>
+    <string name="settings_monjaro_hud_map_soft">Imagem do HUD: bordas suaves</string>
+    <string name="settings_monjaro_hud_map_fit">Imagem do HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Preencher (cortar bordas)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Ajustar (imagem inteira)</string>
+    <string name="settings_monjaro_hud_map_reset">Redefinir janela do HUD</string>
+</resources>

@@ -107,6 +107,7 @@ import com.shilapi.xcertplay.media.CarPlayTouchMapper
 import com.shilapi.xcertplay.media.CarPlayVideoLayout
 import com.shilapi.xcertplay.media.MediaAudioBuffer
 import com.shilapi.xcertplay.network.CarPlayVpnService
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.network.WirelessStartupFailure
@@ -245,6 +246,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         existingWifiInterface = existingWifiInterface.trim().takeIf { it.isNotEmpty() },
         locationReportingEnabled = locationReportingEnabled,
         availableCurrentMilliAmps = AirPlayPersistence.loadUsbChargingCurrent(this).milliAmps,
+        wirelessIpv4Only = MonjaroHeadUnit.detected,
     )
 
     private val vpnConsent =
@@ -720,6 +722,10 @@ open class CarPlayHostActivity : ComponentActivity() {
     private var gestureTracking = false
     private var gestureStartX = 0f
     private var gestureStartY = 0f
+    private var screenDimmer: View? = null
+    private var gestureNightOverride: Boolean? = null
+    private var gestureExitDialog: AlertDialog? = null
+    private val gestureLongPress = Runnable { onGestureLongPress() }
     // With the settings swipe on, a new touch reaches the iPhone only after SETTINGS_SWIPE_HOLD_MILLIS,
     // a lift or a move past the touch slop. The swipe's other fingers land inside that time; a first
     // finger already pressed on the iPhone was released by the swipe and became a tap on what lay under it.
@@ -985,6 +991,9 @@ open class CarPlayHostActivity : ComponentActivity() {
             registerReceiver(bluetoothOnReceiver, bluetoothState)
         }
         NavigationWidgetUpdater.attach(applicationContext)
+        MonjaroClusterMapSettings.enableClusterMapOnce(applicationContext)
+        MonjaroClusterMap.attach(applicationContext)
+        MonjaroTurnBroadcasts.attach(applicationContext)
         CarPlayCallKeys.install(applicationContext)
         CenterMapOverlay.requestShow = ::showCenterMap
         MapMirrors.sink = mirrorSink
@@ -1011,6 +1020,9 @@ open class CarPlayHostActivity : ComponentActivity() {
             resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
         airPlayIdentity = AirPlayPersistence.loadIdentity(this)
         loadPersistedSettings()
+        CarHotspotSync.syncInBackground(this, CarPlayBackgroundSession::hasSession) {
+            runOnUiThread { if (!isFinishing && !isDestroyed) loadConnectionSettings() }
+        }
         locationPermissionAvailable = hasFineLocationPermission()
         setContentView(buildContentView())
         applyFullscreenMode()
@@ -1049,12 +1061,21 @@ open class CarPlayHostActivity : ComponentActivity() {
 
     private fun loadPersistedSettings() {
         carPlayDock = CarPlayDock.load(this)
+        val previousNightSettings = Triple(carPlayNightMode, ambientLightThreshold, ambientDelaySeconds) to nightSchedule
         carPlayNightMode = AirPlayPersistence.loadCarPlayNightMode(this)
         ambientLightThreshold = AirPlayPersistence.loadAmbientLightThreshold(this)
         ambientDelaySeconds = AirPlayPersistence.loadAmbientDelaySeconds(this)
         nightSchedule = AirPlayPersistence.loadCarPlayNightSchedule(this)
+        val nightSettingsUnchanged = previousNightSettings ==
+            (Triple(carPlayNightMode, ambientLightThreshold, ambientDelaySeconds) to nightSchedule)
+        val effectiveNightMode = if (MonjaroHeadUnit.detected && gestureNightOverride != null && nightSettingsUnchanged) {
+            if (gestureNightOverride == true) CarPlayNightMode.NIGHT else CarPlayNightMode.DAY
+        } else {
+            gestureNightOverride = null
+            carPlayNightMode
+        }
         nightModeController.configure(
-            carPlayNightMode,
+            effectiveNightMode,
             nightModeOrNull(resources.configuration.uiMode) ?: false,
             ambientLightThreshold,
             ambientDelaySeconds,
@@ -1352,6 +1373,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         val systemNight = nightModeOrNull(resources.configuration.uiMode) ?: false
         if (savedNightMode != carPlayNightMode || savedThreshold != ambientLightThreshold ||
             savedDelay != ambientDelaySeconds || savedSchedule != nightSchedule) {
+            gestureNightOverride = null
             carPlayNightMode = savedNightMode
             ambientLightThreshold = savedThreshold
             ambientDelaySeconds = savedDelay
@@ -1409,6 +1431,17 @@ open class CarPlayHostActivity : ComponentActivity() {
         }
         if (!menuOpen) gestureFingerCount = AirPlayPersistence.loadSettingsGestureFingers(this)
         if (!menuOpen) temporarySystemBarsEnabled = AirPlayPersistence.loadTemporarySystemBars(this)
+        if (MonjaroHeadUnit.detected) {
+            if (!MonjaroGestures.hasReachableAction(this, gestureFingerCount, GestureAction.DIM_SCREEN)) {
+                screenDimmer?.visibility = View.GONE
+            }
+            if (gestureNightOverride != null &&
+                !MonjaroGestures.hasReachableAction(this, gestureFingerCount, GestureAction.DAY_NIGHT)) {
+                gestureNightOverride = null
+                nightModeController.configure(carPlayNightMode, systemNight, ambientLightThreshold, ambientDelaySeconds,
+                    nightSchedule)
+            }
+        }
         settingsGestureHint?.text = settingsGestureHintText()
         clusterWindowRefusals = 0
         ensureClusterPresentation()
@@ -1825,6 +1858,9 @@ open class CarPlayHostActivity : ComponentActivity() {
                 }
             }
         }
+        if (MonjaroClusterMap.active(this)) {
+            return MonjaroClusterMap.streamConfig(this, { largerCanvasSupport(it).supported }, ::appendLog)
+        }
         // Fallback for head units without physical cluster projection (e.g. DiLink 3.0/3.5 without digital cluster):
         // Provide standard virtual cluster stream (1280x720, 16:9 aspect) for CenterMapOverlay and MapEmbedService.
         MapMirrors.streamAspect = MapMirrors.VIRTUAL_STREAM_ASPECT
@@ -2019,6 +2055,7 @@ open class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(gestureLongPress)
         cancelTemporarySystemBars()
         hostAppearanceResumed = false
         updateCallPopupGuard()
@@ -2141,6 +2178,9 @@ open class CarPlayHostActivity : ComponentActivity() {
         CarPlayScreen.destroyed(this)
         runCatching { unregisterReceiver(bluetoothOnReceiver) }
         mainHandler.removeCallbacks(hideTemporarySystemBars)
+        mainHandler.removeCallbacks(gestureLongPress)
+        gestureExitDialog?.dismiss()
+        gestureExitDialog = null
         // Queued icon work still finishes, so a discarded icon edit is not lost.
         iconExecutor.shutdown()
         dropHeldTouch()
@@ -2180,6 +2220,10 @@ open class CarPlayHostActivity : ComponentActivity() {
         if (MapMirrors.onChanged === mirrorsChanged) MapMirrors.onChanged = null
         stopPlayerSettings?.invoke(); stopPlayerSettings = null
         dismissClusterPresentation()
+        if (!CarPlayBackgroundSession.hasSession()) {
+            MonjaroClusterMap.release()
+            MonjaroTurnBroadcasts.release()
+        }
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(recheckSizeAfterVideoPlayer)
         videoPlayerSettling = false
@@ -2392,6 +2436,11 @@ open class CarPlayHostActivity : ComponentActivity() {
             root.addView(counter.view, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply {
                 setMargins(0, dp(12), dp(12), 0)
             })
+        }
+        if (MonjaroHeadUnit.detected) {
+            screenDimmer = MonjaroGestures.createDimmerOverlay(this).also {
+                root.addView(it, FrameLayout.LayoutParams(-1, -1))
+            }
         }
         settingsMenu = buildSettingsMenu().apply { visibility = View.GONE }
         root.addView(settingsMenu, FrameLayout.LayoutParams(-1, -1))
@@ -3147,9 +3196,11 @@ open class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
-    private fun settingsGestureHintText(): String =
-        if (gestureFingerCount == 0) getString(R.string.settings_gesture_disabled_hint)
-        else getString(R.string.open_diplay_settings_hint, gestureFingerCount)
+    private fun settingsGestureHintText(): String = when {
+        gestureFingerCount == 0 -> getString(R.string.settings_gesture_disabled_hint)
+        MonjaroGestures.hidesQuickSettingsHint(this) -> ""
+        else -> getString(R.string.open_diplay_settings_hint, gestureFingerCount)
+    }
 
     private fun settingsGestureButtonText(): String =
         if (gestureFingerCount == 0) getString(R.string.settings_gesture_disabled_action)
@@ -5483,6 +5534,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             disableAudioOutput = carBluetoothAudio,
             mediaSeekKeys = AirPlayPersistence.loadWheelLongPressSeek(this),
             limitControlConnections = limitControlConnections,
+            voiceLossRecovery = wirelessEnabled && MonjaroHeadUnit.detected,
         )
     }
 
@@ -5777,6 +5829,7 @@ open class CarPlayHostActivity : ComponentActivity() {
                     }
                 }
             },
+            voiceLossRecovery = wirelessEnabled && MonjaroHeadUnit.detected,
         )
     }
 
@@ -5785,6 +5838,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             sink = sink,
             microphoneEnabled = microphoneAvailable,
             audioCaptureDirectory = audioCaptureDirectory(),
+            voiceLossRecovery = wirelessEnabled && MonjaroHeadUnit.detected,
         )
 
     private fun createSessionListener(controllerGeneration: Int): AirPlaySessionListener =
@@ -6810,6 +6864,74 @@ open class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
+    private fun onGestureLongPress() {
+        if (!MonjaroHeadUnit.detected || !gestureSequenceActive || !gestureTracking || menuOpen ||
+            isFinishing || isDestroyed) return
+        gestureTracking = false
+        runMonjaroGestureAction(MonjaroGestures.effectiveAction(this, GestureSlot.LONG_PRESS))
+    }
+
+    private fun runMonjaroGestureAction(action: GestureAction) {
+        MonjaroGestures.execute(
+            context = this,
+            action = action,
+            onQuickSettings = {
+                gestureSequenceActive = false
+                openSettingsMenu()
+            },
+            onGeneralSettings = {
+                gestureSequenceActive = false
+                cancelTemporarySystemBars()
+                showDiPlayHome("settings")
+            },
+            onToggleDim = {
+                val dimmer = screenDimmer ?: return@execute
+                dimmer.visibility = if (dimmer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            },
+            onSystemBars = { showTemporarySystemBars() },
+            onToggleFullScreen = ::toggleGestureFullScreen,
+            onReconnect = { restartCarPlay("Gesture: reconnect CarPlay") },
+            onToggleDayNight = ::toggleGestureDayNight,
+            onSiri = { controller?.requestSiri() == true },
+            onPlayPause = { controller?.sendMediaButton(CarPlayMediaButton.PLAY_PAUSE) == true },
+            onConfirmExit = {
+                if (gestureExitDialog?.isShowing == true) return@execute
+                releaseCarPlayTouches()
+                gestureExitDialog = MonjaroGestures.showExitConfirmation(this, appNight, ::exitApplication)
+            },
+            releaseTouches = ::releaseCarPlayTouches,
+            log = ::appendLog,
+        )
+    }
+
+    private fun toggleGestureFullScreen() {
+        if (harmanFullscreenEnabled || isMultiWindowActive()) {
+            appendLog("Gesture action: full screen is not available in this mode")
+            return
+        }
+        val full = !(hideTopBar && hideBottomBar)
+        hideTopBar = full
+        hideBottomBar = full
+        AirPlayPersistence.saveHideTopBar(this, full)
+        AirPlayPersistence.saveHideBottomBar(this, full)
+        cancelTemporarySystemBars()
+        applyFullscreenMode()
+        refreshDisplaySizeAfterLayout()
+    }
+
+    private fun toggleGestureDayNight() {
+        val nextNight = !darkMode
+        gestureNightOverride = nextNight
+        val systemNight = nightModeOrNull(resources.configuration.uiMode) ?: false
+        nightModeController.configure(
+            if (nextNight) CarPlayNightMode.NIGHT else CarPlayNightMode.DAY,
+            systemNight,
+            ambientLightThreshold,
+            ambientDelaySeconds,
+            nightSchedule,
+        )
+    }
+
     private fun showDiPlayHome(page: String = "home") {
         releaseCarPlayTouches()
         OwnScreenStart.start(this, Intent(this, DiPlayActivity::class.java)
@@ -6997,6 +7119,9 @@ open class CarPlayHostActivity : ComponentActivity() {
         restartGeneration += 1
         clearDisplayTransition()
         mainHandler.removeCallbacks(applyDisplaySize)
+        mainHandler.removeCallbacks(gestureLongPress)
+        screenDimmer?.visibility = View.GONE
+        gestureNightOverride = null
         val oldController = controller
         val oldSink = sink
         if (oldController?.isWiredTransport == true) WiredTeardownGuard.hold(oldController)
@@ -7191,6 +7316,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             MotionEvent.ACTION_DOWN -> {
                 gestureSequenceActive = false
                 gestureTracking = false
+                mainHandler.removeCallbacks(gestureLongPress)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (gestureFingerCount > 0 && event.pointerCount == gestureFingerCount && !gestureSequenceActive) {
@@ -7199,6 +7325,10 @@ open class CarPlayHostActivity : ComponentActivity() {
                     gestureStartX = pointerCentroid(event, horizontal = true)
                     gestureStartY = pointerCentroid(event, horizontal = false)
                     releaseCarPlayTouches()
+                    mainHandler.removeCallbacks(gestureLongPress)
+                    if (MonjaroGestures.hasLongPressAction(this)) {
+                        mainHandler.postDelayed(gestureLongPress, GestureSwipes.LONG_PRESS_MILLIS)
+                    }
                     appendLog("Settings swipe tracking started; fingers=$gestureFingerCount")
                     return true
                 }
@@ -7206,10 +7336,17 @@ open class CarPlayHostActivity : ComponentActivity() {
         }
 
         if (gestureSequenceActive) {
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                mainHandler.removeCallbacks(gestureLongPress)
+                gestureSequenceActive = false
+                gestureTracking = false
+                return true
+            }
             if (event.actionMasked == MotionEvent.ACTION_POINTER_UP || event.pointerCount != gestureFingerCount) {
                 gestureTracking = false
             }
             if (!gestureTracking || event.pointerCount != gestureFingerCount) {
+                mainHandler.removeCallbacks(gestureLongPress)
                 if (event.actionMasked == MotionEvent.ACTION_UP ||
                     event.actionMasked == MotionEvent.ACTION_CANCEL
                 ) {
@@ -7221,22 +7358,46 @@ open class CarPlayHostActivity : ComponentActivity() {
                 return true
             }
             if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-                val deltaX = Math.abs(pointerCentroid(event, horizontal = true) - gestureStartX)
-                val deltaY = pointerCentroid(event, horizontal = false) - gestureStartY
-                if (
-                    Math.abs(deltaY) >= dp(SETTINGS_SWIPE_DISTANCE_DP) &&
-                    Math.abs(deltaY) >= deltaX * SETTINGS_SWIPE_DIRECTION_RATIO
-                ) {
-                    gestureTracking = false
-                    if (deltaY > 0) {
-                        gestureSequenceActive = false
-                        openSettingsMenu()
-                    } else {
-                        // Keep swallowing remaining finger-up events. Forwarding a release
-                        // without its matching press creates phantom taps inside CarPlay.
-                        showTemporarySystemBars()
+                if (MonjaroHeadUnit.detected) {
+                    val deltaX = pointerCentroid(event, horizontal = true) - gestureStartX
+                    val deltaY = pointerCentroid(event, horizontal = false) - gestureStartY
+                    if (GestureSwipes.movedBeyondLongPressSlop(deltaX, deltaY, dp(GestureSwipes.LONG_PRESS_SLOP_DP).toFloat())) {
+                        mainHandler.removeCallbacks(gestureLongPress)
                     }
-                    return true
+                    val slot = GestureSwipes.slotFor(
+                        startX = gestureStartX,
+                        deltaX = deltaX,
+                        deltaY = deltaY,
+                        width = view.width.toFloat(),
+                        distancePx = dp(SETTINGS_SWIPE_DISTANCE_DP).toFloat(),
+                        edgeZonePx = dp(GestureSwipes.EDGE_ZONE_DP).toFloat(),
+                        directionRatio = SETTINGS_SWIPE_DIRECTION_RATIO,
+                        edgesEnabled = MonjaroGestures.hasEdgeActions(this),
+                    )
+                    if (slot != null) {
+                        gestureTracking = false
+                        mainHandler.removeCallbacks(gestureLongPress)
+                        runMonjaroGestureAction(MonjaroGestures.effectiveAction(this, slot))
+                        return true
+                    }
+                } else {
+                    val deltaX = Math.abs(pointerCentroid(event, horizontal = true) - gestureStartX)
+                    val deltaY = pointerCentroid(event, horizontal = false) - gestureStartY
+                    if (
+                        Math.abs(deltaY) >= dp(SETTINGS_SWIPE_DISTANCE_DP) &&
+                        Math.abs(deltaY) >= deltaX * SETTINGS_SWIPE_DIRECTION_RATIO
+                    ) {
+                        gestureTracking = false
+                        if (deltaY > 0) {
+                            gestureSequenceActive = false
+                            openSettingsMenu()
+                        } else {
+                            // Keep swallowing remaining finger-up events. Forwarding a release
+                            // without its matching press creates phantom taps inside CarPlay.
+                            showTemporarySystemBars()
+                        }
+                        return true
+                    }
                 }
             }
             return true

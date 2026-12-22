@@ -86,6 +86,7 @@ object CarPlayClusterDisplay {
         markerXPercent: Int? = null,
         markerYPercent: Int? = null,
         baseSafeArea: AirPlayInsets = SAFE_AREA_PERCENT,
+        pointSafeArea: Boolean = false,
     ): AirPlayDisplayConfig {
         // Height rounds to a multiple of 8 and width follows it, so the panel's aspect is kept
         // (83 % of 1920x720 gives exactly 1600x600). The cluster scales the stream to the panel.
@@ -101,7 +102,7 @@ object CarPlayClusterDisplay {
             primaryInputDevice = 0,
             features = 0,
             initialUrl = content.url,
-            safeArea = safeArea(width, height, horizontalStep, verticalStep, markerXPercent, markerYPercent, baseSafeArea),
+            safeArea = safeArea(width, height, horizontalStep, verticalStep, markerXPercent, markerYPercent, baseSafeArea, pointSafeArea),
             safeAreaDrawOutside = true,
         )
     }
@@ -116,6 +117,7 @@ object CarPlayClusterDisplay {
         markerXPercent: Int? = null,
         markerYPercent: Int? = null,
         baseSafeArea: AirPlayInsets = SAFE_AREA_PERCENT,
+        pointSafeArea: Boolean = false,
     ): AirPlayInsets {
         val area = baseSafeArea
         val (x, y) = if (markerXPercent != null && markerYPercent != null) {
@@ -123,8 +125,8 @@ object CarPlayClusterDisplay {
         } else {
             markerPercent(horizontalStep, verticalStep, area)
         }
-        val halfWidth = minOf((100 - area.left - area.right) / 2.0, x, 100 - x)
-        val halfHeight = minOf((100 - area.top - area.bottom) / 2.0, y, 100 - y)
+        val halfWidth = if (pointSafeArea) 1.0 else minOf((100 - area.left - area.right) / 2.0, x, 100 - x)
+        val halfHeight = if (pointSafeArea) 1.0 else minOf((100 - area.top - area.bottom) / 2.0, y, 100 - y)
         return AirPlayInsets(
             top = (height * (y - halfHeight) / 100).toInt(),
             bottom = (height * (100 - y - halfHeight) / 100).toInt(),

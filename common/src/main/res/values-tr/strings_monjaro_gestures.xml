@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">Aşağı kaydır</string>
+    <string name="settings_monjaro_gesture_slot_up">Yukarı kaydır</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Sol kenardan kaydır</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Sağ kenardan kaydır</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Uzun basma (parmaklar sabit)</string>
+    <string name="settings_monjaro_gesture_action_off">Kapalı</string>
+    <string name="settings_monjaro_gesture_action_quick">Hızlı ayarlar</string>
+    <string name="settings_monjaro_gesture_action_general">Genel ayarlar</string>
+    <string name="settings_monjaro_gesture_action_map">Haritayı HUD\'da veya sürücü ekranında göster ya da gizle</string>
+    <string name="settings_monjaro_gesture_action_bars">Sistem çubuklarını kısaca göster</string>
+    <string name="settings_monjaro_gesture_action_dim">Ekranı karart</string>
+    <string name="settings_monjaro_gesture_action_reconnect">CarPlay\'i yeniden bağla</string>
+    <string name="settings_monjaro_gesture_action_day_night">Gündüz / gece değiştir</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Müziği oynat / duraklat</string>
+    <string name="settings_monjaro_gesture_action_mute">Sesi kapat / aç</string>
+    <string name="settings_monjaro_gesture_action_car_home">Aracın ana ekranı (CarPlay bağlı kalır)</string>
+    <string name="settings_monjaro_gesture_actions_hint">Yukarıdaki parmak sayısı beş hareketin hepsi için geçerlidir. Kenar kaydırması ekranın dış kenarında başlar ve ortaya doğru gider. Karartma dokunuşları geçirir ve oturumla biter. Değişiklikler hemen uygulanır.</string>
+</resources>

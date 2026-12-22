@@ -32,17 +32,50 @@ object CarHotspotConfigRead {
         val access: LocalAdb.Access? = null,
     )
 
+    fun readSupported(
+        sdk: Int = Build.VERSION.SDK_INT,
+        monjaro: Boolean = MonjaroHeadUnit.detected,
+    ): Boolean = CarHotspotConfigWrite.supported(sdk) || (monjaro && CarHotspotRootRead.supported(sdk))
+
     /**
      * [mayAsk]: an unknown DiPlay key is offered to adbd, which shows the car's approval prompt, and
      * the read waits for the driver's answer. Only for a read the driver started themselves.
+     * The Monjaro Android 8–10 root fallback never prompts for ADB.
      */
-    fun read(context: Context, sdk: Int = Build.VERSION.SDK_INT, mayAsk: Boolean = false, log: (String) -> Unit): Outcome {
+    fun read(context: Context, sdk: Int = Build.VERSION.SDK_INT, mayAsk: Boolean = false, log: (String) -> Unit): Outcome =
+        read(context, sdk, mayAsk, MonjaroHeadUnit.detected, log) { CarHotspotRootRead.read(context, sdk) }
+
+    internal fun read(
+        context: Context,
+        sdk: Int,
+        mayAsk: Boolean,
+        monjaro: Boolean,
+        log: (String) -> Unit,
+        rootRead: () -> CarHotspotRootRead.Outcome,
+    ): Outcome {
         if (!CarHotspotConfigWrite.supported(sdk)) {
+            if (monjaro && CarHotspotRootRead.supported(sdk)) {
+                return outcomeFromRoot(rootRead(), log)
+            }
             log("car hotspot config: unsupported Android $sdk")
             return Outcome(reason = Reason.UNSUPPORTED_SDK)
         }
         return if (sdk <= Build.VERSION_CODES.N_MR1) readWithApp(context, log)
         else readWithAdb(LocalAdb(AdbKeys.load(context)), context.applicationInfo.sourceDir, mayAsk, log)
+    }
+
+    internal fun outcomeFromRoot(root: CarHotspotRootRead.Outcome, log: (String) -> Unit): Outcome {
+        val credentials = root.credentials
+        if (credentials != null) {
+            log("car hotspot config: root read succeeded" + (root.via?.let { " (via $it)" } ?: ""))
+            return Outcome(credentials = credentials)
+        }
+        root.problem?.let { log("car hotspot config: $it") }
+        return if (root.access != null && root.access != LocalAdb.Access.READY) {
+            Outcome(reason = Reason.ADB_UNAVAILABLE, access = root.access)
+        } else {
+            Outcome(reason = Reason.UNAVAILABLE)
+        }
     }
 
     private fun readWithApp(context: Context, log: (String) -> Unit): Outcome {

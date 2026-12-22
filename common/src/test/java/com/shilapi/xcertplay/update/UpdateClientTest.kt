@@ -43,7 +43,10 @@ class UpdateClientTest {
             exchange.sendResponseHeaders(200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
-        assertEquals(body, UpdateClient.fetchText("$root/releases", "application/vnd.github+json", "DiPlay/test"))
+        assertEquals(
+            body,
+            UpdateClient.fetchText("$root/releases", "application/vnd.github+json", "DiPlay/test", updatesAvailable = true),
+        )
     }
 
     @Test
@@ -55,10 +58,16 @@ class UpdateClientTest {
         }
         val selected = AtomicBoolean()
 
-        UpdateClient.fetchText("$root/selected-network", null, "DiPlay/test") { url ->
-            selected.set(true)
-            url.openConnection()
-        }
+        UpdateClient.fetchText(
+            "$root/selected-network",
+            null,
+            "DiPlay/test",
+            openConnection = { url ->
+                selected.set(true)
+                url.openConnection()
+            },
+            updatesAvailable = true,
+        )
 
         assertTrue(selected.get())
     }
@@ -70,7 +79,7 @@ class UpdateClientTest {
             exchange.close()
         }
         try {
-            UpdateClient.fetchText("$root/releases", null, "DiPlay/test")
+            UpdateClient.fetchText("$root/releases", null, "DiPlay/test", updatesAvailable = true)
             throw AssertionError("expected an IOException")
         } catch (expected: java.io.IOException) {
             assertTrue(expected.message!!.contains("403"))
@@ -86,7 +95,7 @@ class UpdateClientTest {
         }
         val destination = File(temporaryFolder.root, "update/DiPlay.apk")
         val reports = mutableListOf<Pair<Long, Long?>>()
-        UpdateClient.download("$root/apk", destination) { written, total -> reports.add(written to total) }
+        UpdateClient.download("$root/apk", destination, updatesAvailable = true) { written, total -> reports.add(written to total) }
         assertEquals(payload.toList(), destination.readBytes().toList())
         assertEquals(payload.size.toLong(), reports.last().first)
         assertEquals(payload.size.toLong(), reports.last().second)
@@ -101,7 +110,7 @@ class UpdateClientTest {
         }
         val destination = File(temporaryFolder.root, "update/DiPlay.apk")
         try {
-            UpdateClient.download("$root/apk", destination) { _, _ -> }
+            UpdateClient.download("$root/apk", destination, updatesAvailable = true) { _, _ -> }
             throw AssertionError("expected an IOException")
         } catch (expected: java.io.IOException) {
             assertTrue(!destination.exists())
@@ -115,7 +124,7 @@ class UpdateClientTest {
         }
         val destination = File(temporaryFolder.root, "update/DiPlay.apk")
         try {
-            UpdateClient.download("$root$path", destination) { _, _ -> }
+            UpdateClient.download("$root$path", destination, updatesAvailable = true) { _, _ -> }
             throw AssertionError("expected an IOException, got ${destination.length()} bytes")
         } catch (expected: java.io.IOException) {
             assertTrue(!destination.exists())

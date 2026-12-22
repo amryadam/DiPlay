@@ -251,6 +251,8 @@ class AndroidMediaSink(
     private val videoLifecycleGuardEnabled: Boolean = false,
     /** On a decoder thread: the first frame a stream's own decoder shows (never a mirror's), with its output token. */
     private val onScreenFirstFrame: (Int, Any) -> Unit = { _, _ -> },
+    /** Opt-in (Monjaro wireless): software Opus packet-loss concealment for calls and Siri. */
+    private val voiceLossRecovery: Boolean = false,
 ) : MediaSink {
     // Each downlink publishes its own reference; a mic must match that stream and sample rate.
     private val callEchoReferences = ConcurrentHashMap<AudioStreamId, EchoReference>()
@@ -611,6 +613,10 @@ class AndroidMediaSink(
         audioRenderer(id, format).submit(rtp, sample)
     }
 
+    override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int, lostBefore: Int) {
+        audioRenderer(id, format).submit(rtp, sample, lostBefore)
+    }
+
     override fun onAudioStopped(id: AudioStreamId) {
         synchronized(this) {
             audioRenderers.remove(id)?.close()
@@ -926,6 +932,9 @@ class AndroidMediaSink(
             voiceFilter = callVoiceFilter && format.audioType == TELEPHONY_AUDIO_TYPE,
         ).also {
             if (format.audioType == TELEPHONY_AUDIO_TYPE) it.callBufferMillis = callBufferMillis
+            it.voiceLossConcealment = voiceLossRecovery &&
+                format.codec == AudioCodecKind.OPUS &&
+                (format.audioType == TELEPHONY_AUDIO_TYPE || format.audioType == SPEECH_RECOGNITION_AUDIO_TYPE)
             it.readMusicVolume = ::readMusicVolume
             it.setNavigationAttenuationDb(navigationAttenuationDb)
             it.setCallAttenuationDb(callAttenuationDb)
@@ -950,6 +959,7 @@ class AndroidMediaSink(
 
     private companion object {
         const val TELEPHONY_AUDIO_TYPE = "telephony"
+        const val SPEECH_RECOGNITION_AUDIO_TYPE = "speechrecognition"
         const val SLOW_MICROPHONE_STOP_NS = 1_000_000_000L
         /** How long [close] waits for the microphones to stop; see [closeMicrophones]. */
         const val CLOSE_MICROPHONE_WAIT_MILLIS = 2_000L
@@ -2090,6 +2100,12 @@ private class AudioRenderer(
      * constructor parameter: tests find the constructor by its parameter count.
      */
     var callBufferMillis = 0
+    /**
+     * Software Opus packet-loss concealment for wireless calls and Siri, set before [start].
+     * A property like [callBufferMillis] so reflection tests keep finding the 13-arg constructor.
+     */
+    var voiceLossConcealment = false
+    private var concealer: VoiceLossConcealer? = null
     private var decoderUnavailablePackets = 0
     private var outputBuffers = 0
     private var firstPcmLogged = false
@@ -2162,7 +2178,9 @@ private class AudioRenderer(
         thread.start()
     }
 
-    fun submit(rtp: ByteArray, sample: Int) {
+    fun submit(rtp: ByteArray, sample: Int) = submit(rtp, sample, 0)
+
+    fun submit(rtp: ByteArray, sample: Int, lostBefore: Int) {
         val now = System.nanoTime()
         if (started) {
             packetsReceived.incrementAndGet()
@@ -2183,7 +2201,7 @@ private class AudioRenderer(
                 }
             }
         }
-        if (!started || !queue.offer(AudioPacket(rtp, sample, now).apply { lostBefore = sequenceGap?.lostBefore(rtp) ?: 0 })) {
+        if (!started || !queue.offer(AudioPacket(rtp, sample, now).apply { this.lostBefore = sequenceGap?.lostBefore(rtp) ?: lostBefore })) {
             if (started) {
                 packetsDropped.incrementAndGet()
                 packetsDroppedTotal.incrementAndGet()
@@ -2240,7 +2258,7 @@ private class AudioRenderer(
                 "mediaChannel=$mediaChannel navigationChannel=$navigationChannel focus=$audioFocusEnabled") }
             when (format.codec) {
                 AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
-                AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
+                AudioCodecKind.OPUS -> if (!startVoiceConcealer()) configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
                 AudioCodecKind.LPCM -> Unit
             }
             createTrack()
@@ -2280,8 +2298,52 @@ private class AudioRenderer(
         } finally {
             runCatching { reportMediaStart(force = true) }
             runCatching { logStatsIfDue(force = true) }
+            concealer?.statsLineIfDue(format.audioType, System.nanoTime(), force = true)?.let { runCatching { report(it) } }
             release()
         }
+    }
+
+    private fun startVoiceConcealer(): Boolean {
+        if (!voiceLossConcealment) return false
+        if (!VoiceLossConcealer.supports(format.sampleRate, pcmChannels)) {
+            runCatching {
+                report("Audio: voice concealment unsupported audioType=${format.audioType} rate=${format.sampleRate} channels=$pcmChannels")
+            }
+            return false
+        }
+        concealer = try {
+            VoiceLossConcealer(
+                sampleRate = format.sampleRate,
+                channels = pcmChannels,
+                onError = { message, error -> Log.w(TAG, message, error) },
+            )
+        } catch (error: Exception) {
+            runCatching {
+                report("Audio: voice concealment unavailable (${error.javaClass.simpleName}); MediaCodec decodes the call")
+            }
+            return false
+        } catch (error: AssertionError) {
+            runCatching {
+                report("Audio: voice concealment unavailable (${error.javaClass.simpleName}); MediaCodec decodes the call")
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun concealAndWrite(active: VoiceLossConcealer, rtp: ByteArray, lostBefore: Int) {
+        diagnosticStage = "voice-concealment"
+        val previousShort = active.shortPackets
+        active.decode(rtp, 12, (rtp.size - 12).coerceAtLeast(0), lostBefore)?.let { writePcm(it) }
+        shortOpusPackets += active.shortPackets - previousShort
+        active.statsLineIfDue(format.audioType, System.nanoTime())?.let { runCatching { report(it) } }
+        if (!active.gaveUp) return
+        concealer = null
+        voiceLossConcealment = false
+        runCatching {
+            report("Audio: voice concealment disabled after ${active.failures} decoder failures; MediaCodec decodes the call")
+        }
+        configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
     }
 
     private fun configureCodec(mime: String) {
@@ -2652,6 +2714,11 @@ private class AudioRenderer(
                 }
             }
             AudioCodecKind.OPUS -> {
+                val activeConcealer = concealer
+                if (activeConcealer != null) {
+                    concealAndWrite(activeConcealer, rtp, packet.lostBefore)
+                    return
+                }
                 val accessUnit = rtp.copyOfRange(12, rtp.size)
                 if (accessUnit.size < MIN_OPUS_PACKET_BYTES) {
                     shortOpusPackets++
@@ -3230,6 +3297,7 @@ private class AudioRenderer(
         NavigationPlayback.close(navigationPlaybackToken)
         AmbientMusicController.closeRenderer(ambientRendererToken)
         abandonAudioFocus()
+        concealer = null
         val codec = codec
         this.codec = null
         if (codec != null) {

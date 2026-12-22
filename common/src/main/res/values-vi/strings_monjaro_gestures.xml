@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">Vuốt xuống</string>
+    <string name="settings_monjaro_gesture_slot_up">Vuốt lên</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Vuốt từ cạnh trái</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Vuốt từ cạnh phải</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Nhấn giữ (giữ yên ngón tay)</string>
+    <string name="settings_monjaro_gesture_action_off">Tắt</string>
+    <string name="settings_monjaro_gesture_action_quick">Cài đặt nhanh</string>
+    <string name="settings_monjaro_gesture_action_general">Cài đặt chung</string>
+    <string name="settings_monjaro_gesture_action_map">Hiện hoặc ẩn bản đồ trên HUD hoặc màn hình người lái</string>
+    <string name="settings_monjaro_gesture_action_bars">Xem nhanh thanh hệ thống</string>
+    <string name="settings_monjaro_gesture_action_dim">Làm tối màn hình</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Kết nối lại CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Chuyển ngày / đêm</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Phát / tạm dừng nhạc</string>
+    <string name="settings_monjaro_gesture_action_mute">Tắt / bật tiếng</string>
+    <string name="settings_monjaro_gesture_action_car_home">Màn hình chính của xe (CarPlay vẫn kết nối)</string>
+    <string name="settings_monjaro_gesture_actions_hint">Số ngón tay ở trên áp dụng cho cả năm cử chỉ. Vuốt từ cạnh bắt đầu ở mép ngoài màn hình và đi vào giữa. Làm tối màn hình vẫn cho phép chạm xuyên qua và tự tắt khi kết thúc phiên. Thay đổi có hiệu lực ngay.</string>
+</resources>

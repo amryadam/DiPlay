@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">Свайп вниз</string>
+    <string name="settings_monjaro_gesture_slot_up">Свайп вверх</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Свайп от левого края</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Свайп от правого края</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Долгое нажатие (пальцы неподвижны)</string>
+    <string name="settings_monjaro_gesture_action_off">Выкл.</string>
+    <string name="settings_monjaro_gesture_action_quick">Быстрые настройки</string>
+    <string name="settings_monjaro_gesture_action_general">Общие настройки</string>
+    <string name="settings_monjaro_gesture_action_map">Показать или скрыть карту на HUD или экране водителя</string>
+    <string name="settings_monjaro_gesture_action_bars">Показать системные панели ненадолго</string>
+    <string name="settings_monjaro_gesture_action_dim">Затемнить экран</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Переподключить CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Переключить день / ночь</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Воспроизведение / пауза</string>
+    <string name="settings_monjaro_gesture_action_mute">Отключить / включить звук</string>
+    <string name="settings_monjaro_gesture_action_car_home">Главный экран автомобиля (CarPlay остаётся подключённым)</string>
+    <string name="settings_monjaro_gesture_actions_hint">Количество пальцев выше действует для всех пяти жестов. Свайп от края начинается у края экрана и идёт к центру. Затемнение пропускает касания и сбрасывается с сеансом. Изменения применяются сразу.</string>
+</resources>

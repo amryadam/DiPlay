@@ -13,6 +13,7 @@ import com.shilapi.xcertplay.adb.LocalAdb
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.update.UpdateAvailability
+import com.shilapi.xcertplay.update.UpdateClient
 import com.shilapi.xcertplay.update.UpdateRelease
 import java.lang.ref.WeakReference
 import java.time.Duration
@@ -414,6 +415,7 @@ class WheelKeyRestartCancelTest {
             "https://example.com/SHA256SUMS.txt")
         UpdateAvailability.saveOfferDialogEnabled(app, true)
         UpdateAvailability.save(app, release)
+        DiPlayActivity.updatesAvailableForNewActivity = true
         try {
             val home = heldLaunch()
             assertEquals(CarPlayHostActivity::class.java.name, opened(home))
@@ -424,6 +426,7 @@ class WheelKeyRestartCancelTest {
             answer()
             home.pause().stop().destroy()
         } finally {
+            DiPlayActivity.updatesAvailableForNewActivity = UpdateClient.UPDATES_AVAILABLE
             UpdateAvailability.clearAllForTest(app)
         }
     }

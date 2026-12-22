@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">Balayer vers le bas</string>
+    <string name="settings_monjaro_gesture_slot_up">Balayer vers le haut</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Balayer depuis le bord gauche</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Balayer depuis le bord droit</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Appui long (doigts immobiles)</string>
+    <string name="settings_monjaro_gesture_action_off">Désactivé</string>
+    <string name="settings_monjaro_gesture_action_quick">Réglages rapides</string>
+    <string name="settings_monjaro_gesture_action_general">Réglages généraux</string>
+    <string name="settings_monjaro_gesture_action_map">Afficher ou masquer la carte sur le HUD ou l\'écran conducteur</string>
+    <string name="settings_monjaro_gesture_action_bars">Afficher brièvement les barres système</string>
+    <string name="settings_monjaro_gesture_action_dim">Assombrir l\'écran</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Reconnecter CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Basculer jour / nuit</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Lecture / pause musique</string>
+    <string name="settings_monjaro_gesture_action_mute">Couper / rétablir le son</string>
+    <string name="settings_monjaro_gesture_action_car_home">Écran d\'accueil de la voiture (CarPlay reste connecté)</string>
+    <string name="settings_monjaro_gesture_actions_hint">Le nombre de doigts ci-dessus s\'applique aux cinq gestes. Un balayage depuis le bord commence au bord de l\'écran et se dirige vers le centre. L\'assombrissement laisse passer le tactile et prend fin avec la session. Les changements s\'appliquent immédiatement.</string>
+</resources>

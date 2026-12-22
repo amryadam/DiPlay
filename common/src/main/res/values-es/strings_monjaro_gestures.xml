@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">Deslizar hacia abajo</string>
+    <string name="settings_monjaro_gesture_slot_up">Deslizar hacia arriba</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Deslizar desde el borde izquierdo</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Deslizar desde el borde derecho</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Pulsación larga (dedos quietos)</string>
+    <string name="settings_monjaro_gesture_action_off">Desactivado</string>
+    <string name="settings_monjaro_gesture_action_quick">Ajustes rápidos</string>
+    <string name="settings_monjaro_gesture_action_general">Ajustes generales</string>
+    <string name="settings_monjaro_gesture_action_map">Mostrar u ocultar el mapa en el HUD o la pantalla del conductor</string>
+    <string name="settings_monjaro_gesture_action_bars">Mostrar las barras del sistema un momento</string>
+    <string name="settings_monjaro_gesture_action_dim">Atenuar la pantalla</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Reconectar CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Cambiar día / noche</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Reproducir / pausar música</string>
+    <string name="settings_monjaro_gesture_action_mute">Silenciar / activar sonido</string>
+    <string name="settings_monjaro_gesture_action_car_home">Pantalla de inicio del coche (CarPlay sigue conectado)</string>
+    <string name="settings_monjaro_gesture_actions_hint">El número de dedos de arriba vale para los cinco gestos. El deslizamiento desde el borde empieza en el extremo de la pantalla y avanza hacia el centro. La atenuación deja pasar los toques y termina con la sesión. Los cambios se aplican al instante.</string>
+</resources>

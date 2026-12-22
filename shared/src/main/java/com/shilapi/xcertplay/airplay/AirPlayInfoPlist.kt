@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay.airplay
 
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
+
 /**
  * Builds the /info response the phone reads before it requests media streams.
  *
@@ -23,6 +25,8 @@ object AirPlayInfoPlist {
     private const val TRANSFER_TAKE = 1
     private const val PRIORITY_NICE_TO_HAVE = 100
     private const val CONSTRAINT_ANYTIME = 100
+    private const val VOICE_INPUT_LATENCY_MICROS = 60_000L
+    private const val VOICE_OUTPUT_LATENCY_MICROS = 35_000L
 
     /** Discovery and /info must describe the same receiver capabilities. */
     fun features(config: AirPlayConfig): Long =
@@ -51,7 +55,7 @@ object AirPlayInfoPlist {
             "modes" to modes(),
         )
         if (!config.disableAudioOutput) {
-            info["audioLatencies"] = audioLatencies()
+            info["audioLatencies"] = audioLatencies(config.voiceLossRecovery)
             info["audioFormats"] = audioFormats(config.entertainmentSampleRate, config.microphone, config.mainBufferedAudio, config.microphoneOpus,
                 config.speechWithout8And16Khz, config.callAtCallRate)
         }
@@ -104,12 +108,14 @@ object AirPlayInfoPlist {
         ),
     )
 
-    private fun audioLatencies(): List<Map<String, Any?>> {
+    private fun audioLatencies(voiceLatencies: Boolean = false): List<Map<String, Any?>> {
         fun base(type: Int, audioType: String? = null): Map<String, Any?> {
+            val voice = voiceLatencies && type == 100 &&
+                (audioType == "telephony" || audioType == "speechRecognition")
             val entry = linkedMapOf<String, Any?>(
                 "type" to type,
-                "inputLatencyMicros" to 0L,
-                "outputLatencyMicros" to 0L,
+                "inputLatencyMicros" to if (voice) VOICE_INPUT_LATENCY_MICROS else 0L,
+                "outputLatencyMicros" to if (voice) VOICE_OUTPUT_LATENCY_MICROS else 0L,
             )
             if (audioType != null) entry["audioType"] = audioType
             return entry
@@ -195,9 +201,15 @@ object AirPlayInfoPlist {
         ),
     )
 
+    /** Map appearance mode advertised for the cluster display on Geely Monjaro so it follows CarPlay day/night. */
+    const val CLUSTER_MAP_APPEARANCE_MODE = 1
+
     /** The appearance keys [AirPlayConfig.declareAutomaticAppearance] adds to each display; 0 means automatic. */
     private val AUTOMATIC_APPEARANCE_KEYS =
         listOf("uiAppearanceMode", "uiAppearanceSetting", "mapAppearanceMode", "mapAppearanceSetting")
+
+    internal fun clusterMapAppearanceMode(monjaro: Boolean): Int =
+        if (monjaro) CLUSTER_MAP_APPEARANCE_MODE else 0
 
     private fun displayEntry(
         display: AirPlayDisplayConfig,
@@ -229,7 +241,12 @@ object AirPlayInfoPlist {
         )
         // On by default since #346; a driver can turn it off for cars where CarPlay ignores setNightMode while they
         // are declared (#1159).
-        if (declareAutomaticAppearance) AUTOMATIC_APPEARANCE_KEYS.forEach { entry[it] = 0 }
+        if (declareAutomaticAppearance) {
+            AUTOMATIC_APPEARANCE_KEYS.forEach { entry[it] = 0 }
+            if (uuid == ALT_UUID) {
+                entry["mapAppearanceMode"] = clusterMapAppearanceMode(MonjaroHeadUnit.detected)
+            }
+        }
 
         // Several areas let the car move CarPlay between them (another dock edge, the head unit's split
         // screen) with updateViewArea, without reconnecting.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_slot_down">Scorri verso il basso</string>
+    <string name="settings_monjaro_gesture_slot_up">Scorri verso l\'alto</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Scorri dal bordo sinistro</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Scorri dal bordo destro</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Pressione lunga (dita ferme)</string>
+    <string name="settings_monjaro_gesture_action_off">Disattivato</string>
+    <string name="settings_monjaro_gesture_action_quick">Impostazioni rapide</string>
+    <string name="settings_monjaro_gesture_action_general">Impostazioni generali</string>
+    <string name="settings_monjaro_gesture_action_map">Mostra o nascondi la mappa su HUD o schermo del conducente</string>
+    <string name="settings_monjaro_gesture_action_bars">Mostra per un momento le barre di sistema</string>
+    <string name="settings_monjaro_gesture_action_dim">Oscura lo schermo</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Riconnetti CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Alterna giorno / notte</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Riproduci / pausa musica</string>
+    <string name="settings_monjaro_gesture_action_mute">Disattiva / attiva audio</string>
+    <string name="settings_monjaro_gesture_action_car_home">Schermata home dell\'auto (CarPlay resta connesso)</string>
+    <string name="settings_monjaro_gesture_actions_hint">Il numero di dita qui sopra vale per tutti e cinque i gesti. Lo scorrimento dal bordo parte dal margine dello schermo e va verso il centro. L\'oscuramento lascia passare i tocchi e finisce con la sessione. Le modifiche si applicano subito.</string>
+</resources>
