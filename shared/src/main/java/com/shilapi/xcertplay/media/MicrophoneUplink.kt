@@ -63,6 +63,8 @@ internal class MicrophoneUplink(
      * back in normal mode; see [nextCaptureStep].
      */
     private val leaveCommunicationMode: (stillRecording: () -> Boolean) -> Boolean = { false },
+    /** Experimental opt-in (Monjaro KX11, off by default): use ECARX cabin call microphone and uplink filter. */
+    private val monjaroCallMode: Boolean = false,
 ) : Closeable {
     private val running = AtomicBoolean(false)
     /** The stream ended, so a start that comes late must not record: nothing would stop it again (#1442). */
@@ -90,6 +92,8 @@ internal class MicrophoneUplink(
     private var recognitionRejected = false
     /** The recorder's rate: the stream's, or the vocoder's after [afterCaptureCheck] rebuilt a call (#1172). */
     private var captureRate = config.sampleRate
+    /** The call's own rate: the Opus clock (16 kHz for audioFormat 0x10000000), else the stream's rate. */
+    private val callRate = if (config.codec == AudioCodecKind.OPUS) config.opusClockRate else config.sampleRate
     /** [afterCaptureCheck] has spent its rebuild at [VOCODER_RATE]. */
     private var vocoderRateTried = false
     /** [afterCaptureCheck] has spent its change of source. */
@@ -132,6 +136,8 @@ internal class MicrophoneUplink(
                 speakerphoneCall = speakerphoneCall,
                 carPhoneState = carPhoneState(),
                 geelyHeadUnit = geelyHeadUnit(),
+                monjaroCallMode = monjaroCallMode,
+                sampleRate = callRate,
             )
             // The Geely/Lynk head unit only opens the microphone for the voice-communication
             // source; its voice-recognition source records silence, so Siri never hears.
@@ -144,6 +150,10 @@ internal class MicrophoneUplink(
             else -> MediaRecorder.AudioSource.MIC
         }
         stats.useSource(source)
+        // Factory CarPlay records a call at the call's own rate on the car's call microphone; reads come back upsampled.
+        if (EcarxCallMicrophone.isEcarxPreset(source) && callRate < config.sampleRate && config.sampleRate % callRate == 0) {
+            useCaptureRate(callRate)
+        }
         val nextEncoder = if (config.codec == AudioCodecKind.OPUS) {
             opusEncoderFactory(config.bitrate ?: 48_000)
         } else {
@@ -166,7 +176,19 @@ internal class MicrophoneUplink(
         this.source = source
         // Some head units throw on VOICE_RECOGNITION at build(); VOICE_COMMUNICATION works there.
         val nextRecorder = createRecorder(source)
-            ?: if (source == MediaRecorder.AudioSource.VOICE_RECOGNITION) {
+            ?: if (EcarxCallMicrophone.isEcarxPreset(source)) {
+                // ECARX cabin call mic refused or unavailable: fall back to the standard call path within this call.
+                if (captureRate != config.sampleRate) useCaptureRate(config.sampleRate)
+                val fallback = telephonyMicrophoneSource(
+                    speakerphoneCall = speakerphoneCall,
+                    carPhoneState = carPhoneState(),
+                    geelyHeadUnit = geelyHeadUnit(),
+                    monjaroCallMode = false,
+                )
+                this.source = fallback
+                stats.useSource(fallback)
+                createRecorder(fallback)
+            } else if (source == MediaRecorder.AudioSource.VOICE_RECOGNITION) {
                 recognitionRejected = true
                 this.source = MediaRecorder.AudioSource.VOICE_COMMUNICATION
                 stats.useSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
@@ -198,7 +220,8 @@ internal class MicrophoneUplink(
         socket = nextSocket
         opusEncoder = nextEncoder
         return try {
-            if (config.audioType == TELEPHONY) {
+            // The car's call microphone already cancels speaker echo: attach no DiPlay canceller or platform effects.
+            if (config.audioType == TELEPHONY && !EcarxCallMicrophone.isEcarxPreset(this.source)) {
                 echoCanceller = createEchoCanceller()
                 if (!speakerphoneCall) effects = voiceEffects(nextRecorder.audioSessionId)
                 if (echoReference != null) {
@@ -238,6 +261,11 @@ internal class MicrophoneUplink(
             recorderFactory.create(source, rate, channelMask, if (factor == 1) bufferSize else lowRateBufferSize(rate, factor))
         } catch (error: Exception) {
             Log.e(TAG, "microphone recorder creation failed source=$source", error)
+            stats.failure(MicrophoneFailureStage.RECORDER_CREATION, error)
+            return null
+        } catch (error: LinkageError) {
+            if (!EcarxCallMicrophone.isEcarxPreset(source)) throw error
+            Log.e(TAG, "microphone native library unavailable source=$source", error)
             stats.failure(MicrophoneFailureStage.RECORDER_CREATION, error)
             return null
         }
@@ -372,6 +400,12 @@ internal class MicrophoneUplink(
         } else {
             null
         }
+        // Only active when the experimental KX11 cabin call microphone is in use.
+        var uplinkFilter = if (config.audioType == TELEPHONY && EcarxCallMicrophone.isEcarxPreset(this.source)) {
+            CallUplinkFilter(config.sampleRate, config.channels)
+        } else {
+            null
+        }
 
         /** Carries on with [next], which [recover] left recording; a new recorder starts a new frame and clock. */
         fun resume(next: MicrophoneRecorder) {
@@ -380,6 +414,7 @@ internal class MicrophoneUplink(
             if (next === current) return
             current = next
             filled = 0
+            if (!EcarxCallMicrophone.isEcarxPreset(this.source)) uplinkFilter = null
             // Attaching effects to the new recorder's session can drop the native canceller; see voiceEffects.
             if (echoCanceller == null) canceller = null
             clock = canceller?.let { CaptureClock(config.sampleRate) }
@@ -462,6 +497,7 @@ internal class MicrophoneUplink(
                                 canceller = null
                             }
                         }
+                        uplinkFilter?.process(frame)
                         stats.level(frame)
                         sendFrame(socket, counters, frame)
                         filled = 0
@@ -503,6 +539,7 @@ internal class MicrophoneUplink(
             if (running.get()) stats.restartFailed(attempt, reason, newRecorder = false, state = failed.recordingState)
         }
         retire(failed)
+        if (EcarxCallMicrophone.isEcarxPreset(source)) leaveRejectedEcarxPreset()
         for (pause in rebuildBackoffMillis) {
             if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) break
             if (!pauseWhileRunning(pause)) return null
@@ -511,9 +548,11 @@ internal class MicrophoneUplink(
             val next = createRecorder(source)
             if (next == null) {
                 if (running.get()) stats.restartFailed(attempt, reason, newRecorder = true, state = null)
-                // A recorder below the stream's rate is blamed on the rate, so the source is kept: in the car's
-                // phone audio state, VOICE_COMMUNICATION would clip (see [telephonyMicrophoneSource]).
-                if (captureRate != config.sampleRate) {
+                if (EcarxCallMicrophone.isEcarxPreset(source)) {
+                    leaveRejectedEcarxPreset()
+                } else if (captureRate != config.sampleRate) {
+                    // A recorder below the stream's rate is blamed on the rate, so the source is kept: in the car's
+                    // phone audio state, VOICE_COMMUNICATION would clip (see [telephonyMicrophoneSource]).
                     leaveRejectedCaptureRate()
                 } else {
                     rebuildFailed()
@@ -542,8 +581,12 @@ internal class MicrophoneUplink(
             if (running.get()) stats.restartFailed(attempt, reason, newRecorder = true, state = state)
             rebuildFailed()
             retire(next)
-            // The retired recorder was still recording, so the remaining attempts go back to its rate.
-            leaveRejectedCaptureRate()
+            if (EcarxCallMicrophone.isEcarxPreset(source)) {
+                leaveRejectedEcarxPreset()
+            } else {
+                // The retired recorder was still recording, so the remaining attempts go back to its rate.
+                leaveRejectedCaptureRate()
+            }
         }
         if (running.get()) stats.recoveryEnded(recoveryAttempts)
         return null
@@ -574,6 +617,18 @@ internal class MicrophoneUplink(
     private fun leaveRejectedCaptureRate() {
         if (captureRate == config.sampleRate) return
         useCaptureRate(config.sampleRate)
+    }
+
+    /** If ECARX's cabin call microphone fails to start or rebuild, fall back to the standard call source. */
+    private fun leaveRejectedEcarxPreset() {
+        leaveRejectedCaptureRate()
+        source = telephonyMicrophoneSource(
+            speakerphoneCall = speakerphoneCall,
+            carPhoneState = carPhoneState(),
+            geelyHeadUnit = geelyHeadUnit(),
+            monjaroCallMode = false,
+        )
+        stats.useSource(source)
     }
 
     private fun useCaptureRate(rate: Int) {
@@ -654,6 +709,7 @@ internal class MicrophoneUplink(
      * records from VOICE_COMMUNICATION, and the car's phone audio state mutes MIC, so neither gets a new source.
      */
     private fun captureFallbackSource(): Int? {
+        if (EcarxCallMicrophone.isEcarxPreset(source)) return MediaRecorder.AudioSource.VOICE_COMMUNICATION
         if (geelyHeadUnit()) return null
         val micAllowed = !carPhoneState()
         return when (source) {
@@ -693,7 +749,9 @@ internal class MicrophoneUplink(
     private fun install(next: MicrophoneRecorder): Boolean {
         if (!running.get()) return false
         recorder = next
-        if (config.audioType == TELEPHONY && !speakerphoneCall && !leftCommunicationMode) {
+        if (config.audioType == TELEPHONY && !speakerphoneCall && !leftCommunicationMode &&
+            !EcarxCallMicrophone.isEcarxPreset(source)
+        ) {
             effects = voiceEffects(next.audioSessionId)
         }
         return true
@@ -904,7 +962,15 @@ internal class MicrophoneUplink(
  * service ends up with, gives a normal level with no clipping, and the car still suppresses the far end's
  * echo on it. Geely/Lynk head units record silence on VOICE_RECOGNITION, so they keep the old choice.
  */
-internal fun telephonyMicrophoneSource(speakerphoneCall: Boolean, carPhoneState: Boolean, geelyHeadUnit: Boolean): Int = when {
+internal fun telephonyMicrophoneSource(
+    speakerphoneCall: Boolean,
+    carPhoneState: Boolean,
+    geelyHeadUnit: Boolean,
+    monjaroCallMode: Boolean = false,
+    sampleRate: Int = 48_000,
+): Int = when {
+    monjaroCallMode -> EcarxCallMicrophone.factoryCallPreset(sampleRate)
+        ?: MediaRecorder.AudioSource.VOICE_COMMUNICATION
     carPhoneState && !geelyHeadUnit -> MediaRecorder.AudioSource.VOICE_RECOGNITION
     speakerphoneCall -> MediaRecorder.AudioSource.MIC
     else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -970,7 +1036,9 @@ internal fun interface MicrophoneRecorderFactory {
 
 internal object PlatformMicrophoneRecorders : MicrophoneRecorderFactory {
     override fun create(source: Int, sampleRate: Int, channelMask: Int, bufferSize: Int): MicrophoneRecorder =
-        PlatformMicrophoneRecorder(
+        if (EcarxCallMicrophone.isEcarxPreset(source)) {
+            EcarxCallMicrophone.open(source, sampleRate, if (channelMask == AndroidAudioFormat.CHANNEL_IN_STEREO) 2 else 1)
+        } else PlatformMicrophoneRecorder(
             AudioRecord.Builder()
                 .setAudioSource(source)
                 .setAudioFormat(

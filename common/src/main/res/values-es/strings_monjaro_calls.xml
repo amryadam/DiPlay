@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_car_call_link_drop">Desconectar el teléfono Bluetooth del coche durante CarPlay (experimental)</string>
+    <string name="settings_monjaro_car_call_link_drop_description">En algunas unidades, una llamada entrante suena tanto en el teléfono Bluetooth del coche como en CarPlay, y el coche se queda con el audio de la llamada. Con esta opción activada, DiPlay desconecta el enlace telefónico Bluetooth con el iPhone de esta sesión mientras CarPlay está en marcha y lo restablece al terminar CarPlay, o la próxima vez que se abra DiPlay si la unidad se apaga antes. Nunca corta el enlace durante una llamada activa. El emparejamiento y los contactos se mantienen. No hace nada si el audio de CarPlay se reproduce por el Bluetooth del coche. Por cable usa el iPhone elegido en DiPlay. Se aplica en la próxima conexión.</string>
+    <string name="settings_monjaro_call_mode">Audio y micrófono de llamadas CarPlay en Monjaro (experimental)</string>
+    <string name="settings_monjaro_call_mode_description">Usa el foco telefónico de CarPlay, la ruta de reproducción de llamadas y el micrófono de cabina del Geely Monjaro KX11 en lugar de la ruta estándar de llamadas de Android. Si la unidad rechaza alguna parte, DiPlay vuelve a la ruta estándar en la misma llamada, pero las llamadas pueden quedarse sin sonido en algunos firmwares; desactívalo si ocurre. Se aplica a la próxima llamada.</string>
+</resources>

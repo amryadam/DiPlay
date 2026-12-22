@@ -18,6 +18,7 @@ class StartupDiagnosticSnapshotTest {
     @Before fun reset() {
         app.getSharedPreferences("diplay_startup_diagnostics", Context.MODE_PRIVATE).edit().clear().commit()
         AirPlayPersistence.saveAutoStartOnBoot(app, false)
+        MonjaroBootStart.resetForTest(app)
     }
 
     @Test fun disabledBootIsRecordedWithoutLaunchingOrChangingTheSetting() {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_car_call_link_drop">CarPlay中は車のBluetooth電話を切断（実験的機能）</string>
+    <string name="settings_monjaro_car_call_link_drop_description">一部のヘッドユニットでは着信が車載Bluetooth電話とCarPlayの両方で鳴り、車側が通話音声を取ってしまいます。オンにすると、CarPlay実行中は今回のセッションのiPhoneとのBluetooth通話接続を切断し、CarPlay終了後に復元します。先に電源が切れた場合は次にDiPlayを開いたときに復元します。通話中には決して切断しません。ペアリングと連絡先は残ります。CarPlay音声を車のBluetoothで再生している場合は動作しません。有線時はDiPlayで選んだiPhoneを使います。次回の接続から適用されます。</string>
+    <string name="settings_monjaro_call_mode">Monjaro CarPlayの通話音声とマイク（実験的機能）</string>
+    <string name="settings_monjaro_call_mode_description">Android標準の通話経路の代わりに、Geely Monjaro KX11のCarPlay通話フォーカス、通話再生経路、車内通話マイクを使います。ヘッドユニットが一部を拒否した場合、同じ通話のまま標準経路へ戻りますが、一部のファームウェアでは通話が無音になることがあります。その場合はオフにしてください。次の通話から適用されます。</string>
+</resources>

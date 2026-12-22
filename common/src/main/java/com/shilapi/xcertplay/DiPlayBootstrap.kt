@@ -3,6 +3,7 @@ package com.shilapi.xcertplay
 import android.content.Context
 import com.shilapi.xcertplay.airplay.AirPlayIdentity
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import com.shilapi.xcertplay.orchestration.MfiTarget
 import java.io.File
 import java.security.MessageDigest
@@ -80,7 +81,30 @@ internal object DiPlayPreferences {
     fun saveAutoConnect(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("auto_connect", value).apply()
     }
-    fun connectOnPhoneBluetooth(context: Context) = prefs(context).getBoolean("connect_on_phone_bluetooth", false)
+    /**
+     * Bluetooth wake default: on the Monjaro KX11, defaults on once an iPhone is chosen;
+     * stays off by default elsewhere. An explicit saved choice always wins.
+     */
+    fun connectOnPhoneBluetooth(
+        context: Context,
+        monjaro: Boolean = MonjaroHeadUnit.detected,
+    ): Boolean {
+        val preferences = prefs(context)
+        return connectOnPhoneBluetoothDefault(
+            explicitChoice = preferences.contains("connect_on_phone_bluetooth"),
+            savedChoice = preferences.getBoolean("connect_on_phone_bluetooth", false),
+            hasPhone = phoneAddress(context) != null,
+            monjaro = monjaro,
+        )
+    }
+
+    internal fun connectOnPhoneBluetoothDefault(
+        explicitChoice: Boolean,
+        savedChoice: Boolean,
+        hasPhone: Boolean,
+        monjaro: Boolean,
+    ): Boolean = if (explicitChoice) savedChoice else monjaro && hasPhone
+
     fun saveConnectOnPhoneBluetooth(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("connect_on_phone_bluetooth", value).apply()
     }

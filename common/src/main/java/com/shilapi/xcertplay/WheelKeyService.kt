@@ -128,6 +128,7 @@ class WheelKeyService : AccessibilityService() {
         CarPlayCallKeys.install(this)
         // Lets the watcher for other apps' calls run whenever this accessibility service does.
         PhoneAudioRoute.attach(this)
+        MonjaroBootStart.onWheelKeyServiceConnected(this)
         refreshEligibility()
         handler.removeCallbacks(pollEligibility)
         handler.postDelayed(pollEligibility, ELIGIBILITY_POLL_MILLIS)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_car_call_link_drop">Ngắt điện thoại Bluetooth của xe khi dùng CarPlay (thử nghiệm)</string>
+    <string name="settings_monjaro_car_call_link_drop_description">Trên một số đầu giải trí, cuộc gọi đến đổ chuông ở cả điện thoại Bluetooth của xe lẫn CarPlay và xe chiếm âm thanh cuộc gọi. Khi bật, DiPlay sẽ ngắt kết nối điện thoại Bluetooth với iPhone của phiên này trong lúc CarPlay chạy và khôi phục khi CarPlay kết thúc, hoặc lần mở DiPlay tiếp theo nếu đầu giải trí tắt nguồn trước. Không bao giờ ngắt kết nối khi đang có cuộc gọi. Ghép nối và danh bạ vẫn giữ nguyên. Không làm gì nếu âm thanh CarPlay phát qua Bluetooth của xe. Khi dùng dây, áp dụng cho iPhone đã chọn trong DiPlay. Áp dụng ở lần kết nối tiếp theo.</string>
+    <string name="settings_monjaro_call_mode">Âm thanh và micrô cuộc gọi CarPlay cho Monjaro (thử nghiệm)</string>
+    <string name="settings_monjaro_call_mode_description">Dùng tiêu điểm điện thoại CarPlay, đường phát cuộc gọi và micrô cabin của Geely Monjaro KX11 thay cho đường cuộc gọi tiêu chuẩn của Android. Nếu đầu giải trí từ chối bất kỳ phần nào, DiPlay sẽ quay về đường cuộc gọi tiêu chuẩn ngay trong cuộc gọi đó, nhưng cuộc gọi vẫn có thể mất tiếng trên một số bản phần mềm — hãy tắt tùy chọn này nếu xảy ra. Áp dụng cho cuộc gọi tiếp theo.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_car_call_link_drop">CarPlay sırasında aracın Bluetooth telefonunu kes (deneysel)</string>
+    <string name="settings_monjaro_car_call_link_drop_description">Bazı ana ünitelerde gelen arama hem aracın kendi Bluetooth telefonunda hem de CarPlay\'de çalar ve araç arama sesini alır. Bu ayar açıkken DiPlay, CarPlay çalışırken bu oturumdaki iPhone\'un Bluetooth telefon bağlantısını keser ve CarPlay bittiğinde (veya ana ünite daha önce kapanırsa DiPlay bir sonraki açılışında) geri verir. Devam eden bir arama sırasında bağlantıyı asla kesmez. Eşleştirme ve kişiler kalır. CarPlay sesi aracın Bluetooth\'u üzerinden çalarken hiçbir şey yapmaz. Kablolu bağlantıda DiPlay\'de seçilen iPhone kullanılır. Bir sonraki bağlantıda geçerli olur.</string>
+    <string name="settings_monjaro_call_mode">Monjaro CarPlay arama sesi ve mikrofonu (deneysel)</string>
+    <string name="settings_monjaro_call_mode_description">Android\'in standart arama yolu yerine Geely Monjaro KX11\'in CarPlay telefon odağını, arama çalma yolunu ve kabin arama mikrofonunu kullanır. Ana ünite herhangi bir bölümünü reddederse DiPlay aynı arama içinde standart arama yoluna geri döner, ancak bazı yazılımlarda aramalarda hiç ses olmayabilir; böyle olursa bu ayarı kapatın. Bir sonraki aramada geçerli olur.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_car_call_link_drop">قطع هاتف بلوتوث السيارة أثناء CarPlay (تجريبي)</string>
+    <string name="settings_monjaro_car_call_link_drop_description">في بعض الوحدات، ترنّ المكالمة الواردة في كلٍّ من هاتف بلوتوث السيارة وCarPlay معًا وتأخذ السيارة صوت المكالمة. عند التفعيل، يقطع DiPlay اتصال هاتف البلوتوث مع iPhone هذه الجلسة أثناء عمل CarPlay ويعيده عند انتهاء CarPlay، أو عند فتح DiPlay في المرة التالية إذا أُطفئت الوحدة قبل ذلك. لا يقطع الاتصال أبدًا أثناء مكالمة جارية. يبقى الاقتران وجهات الاتصال كما هي. لا يفعل شيئًا إذا كان صوت CarPlay يعمل عبر بلوتوث السيارة. عند الاتصال بالكابل يُستخدم iPhone المختار في DiPlay. يسري عند الاتصال التالي.</string>
+    <string name="settings_monjaro_call_mode">صوت وميكروفون مكالمات CarPlay لسيارة Monjaro (تجريبي)</string>
+    <string name="settings_monjaro_call_mode_description">يستخدم تركيز هاتف CarPlay ومسار تشغيل المكالمات وميكروفون المقصورة الخاص بسيارة Geely Monjaro KX11 بدلًا من مسار مكالمات Android القياسي. إذا رفضت الوحدة أي جزء منه، يعود DiPlay إلى مسار المكالمات القياسي ضمن المكالمة نفسها، لكن قد تبقى المكالمات بلا صوت على بعض إصدارات النظام — أوقف هذا الخيار إذا حدث ذلك. يسري على المكالمة التالية.</string>
+</resources>

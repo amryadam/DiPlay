@@ -1,0 +1,196 @@
+package com.shilapi.xcertplay
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.UserManager
+import android.provider.Settings
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class MonjaroBootStartTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val userManager get() = app.getSystemService(UserManager::class.java)
+
+    @Before
+    fun setUp() {
+        shadowOf(userManager).setUserUnlocked(true)
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        app.getSharedPreferences("diplay_startup_diagnostics", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("diplay", Context.MODE_PRIVATE).edit().clear().commit()
+        MonjaroBootStart.resetForTest(app)
+    }
+
+    @After
+    fun tearDown() {
+        shadowOf(userManager).setUserUnlocked(true)
+        MonjaroBootStart.resetForTest(app)
+    }
+
+    private fun trackingContext(onStart: (Intent) -> Unit): ContextWrapper = object : ContextWrapper(app) {
+        override fun startActivity(intent: Intent) = onStart(intent)
+        override fun getApplicationContext(): Context = this
+    }
+
+    @Test
+    fun pureAccessibilityWindowAndBootCountRules() {
+        assertTrue(MonjaroBootStart.shouldTriggerFromAccessibility(monjaro = true, elapsedRealtimeMs = 0L))
+        assertTrue(
+            MonjaroBootStart.shouldTriggerFromAccessibility(
+                monjaro = true,
+                elapsedRealtimeMs = MonjaroBootStart.ACCESSIBILITY_BOOT_MILLIS - 1L,
+            ),
+        )
+        assertFalse(
+            MonjaroBootStart.shouldTriggerFromAccessibility(
+                monjaro = true,
+                elapsedRealtimeMs = MonjaroBootStart.ACCESSIBILITY_BOOT_MILLIS,
+            ),
+        )
+        assertFalse(MonjaroBootStart.shouldTriggerFromAccessibility(monjaro = false, elapsedRealtimeMs = 1_000L))
+
+        assertTrue(MonjaroBootStart.alreadyLaunchedThisBoot(7, 7, "p2", "p1"))
+        assertFalse(MonjaroBootStart.alreadyLaunchedThisBoot(8, 7, "p1", "p1"))
+        assertTrue(MonjaroBootStart.alreadyLaunchedThisBoot(-1, -1, "p1", "p1"))
+        assertFalse(MonjaroBootStart.alreadyLaunchedThisBoot(-1, -1, "p2", "p1"))
+    }
+
+    @Test
+    fun startWithCarStaysOffByDefaultAndDisabledSettingNeverLaunches() {
+        assertFalse(AirPlayPersistence.loadAutoStartOnBoot(app))
+        var launches = 0
+        val context = trackingContext { launches++ }
+
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        MonjaroBootStart.onLockedBootCompleted(BootReceiver(), context, monjaro = true)
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 10_000L)
+
+        assertEquals(0, launches)
+    }
+
+    @Test
+    fun nonMonjaroIgnoresLockedBootAndAccessibilityPaths() {
+        AirPlayPersistence.saveAutoStartOnBoot(app, true)
+        var launches = 0
+        val context = trackingContext { launches++ }
+
+        // Direct BootReceiver call (MonjaroHeadUnit.detected is false in unit tests).
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
+        MonjaroBootStart.onLockedBootCompleted(BootReceiver(), context, monjaro = false)
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = false, elapsedRealtimeMs = 10_000L)
+
+        assertEquals(0, launches)
+
+        // Plain BOOT_COMPLETED still works on every car.
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(1, launches)
+    }
+
+    @Test
+    fun lockedBootWaitsForUnlockAndDoesNotTouchCredentialProtectedStorageBeforeUnlock() {
+        AirPlayPersistence.saveAutoStartOnBoot(app, true)
+        shadowOf(userManager).setUserUnlocked(false)
+        var launches = 0
+        var prefsReadWhileLocked = false
+        val context = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) { launches++ }
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                if (!userManager.isUserUnlocked) {
+                    prefsReadWhileLocked = true
+                    throw IllegalStateException("Credential-protected storage read before user unlock")
+                }
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+
+        // Accessibility path before unlock must also avoid CE storage.
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 10_000L)
+        MonjaroBootStart.onLockedBootCompleted(BootReceiver(), context, monjaro = true)
+
+        assertFalse(prefsReadWhileLocked)
+        assertEquals(0, launches)
+
+        // Once the user unlocks, the registered unlock receiver opens DiPlay once.
+        shadowOf(userManager).setUserUnlocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_USER_UNLOCKED))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(1, launches)
+
+        // Subsequent paths in the same boot do not open DiPlay a second time.
+        MonjaroBootStart.launchAfterBoot(context, monjaro = true) // BOOT_COMPLETED on a KX11
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 20_000L)
+        assertEquals(1, launches)
+    }
+
+    @Test
+    fun wheelKeyServiceStartsWithinThreeMinutesOnceOnlyPerBoot() {
+        AirPlayPersistence.saveAutoStartOnBoot(app, true)
+        var launches = 0
+        val context = trackingContext { launches++ }
+
+        // Outside the 3-minute boot window: ignored.
+        MonjaroBootStart.onWheelKeyServiceConnected(
+            context,
+            monjaro = true,
+            elapsedRealtimeMs = MonjaroBootStart.ACCESSIBILITY_BOOT_MILLIS,
+        )
+        assertEquals(0, launches)
+
+        // Inside the window: launches once, and later BOOT_COMPLETED / LOCKED_BOOT_COMPLETED stay silent.
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 60_000L)
+        assertEquals(1, launches)
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 65_000L)
+        MonjaroBootStart.onLockedBootCompleted(BootReceiver(), context, monjaro = true)
+        MonjaroBootStart.launchAfterBoot(context, monjaro = true) // BOOT_COMPLETED on a KX11
+        assertEquals(1, launches)
+
+        // Even after a process restart during the same boot, BOOT_COUNT keeps it to once per boot.
+        MonjaroBootStart.processToken = "restarted-process"
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 70_000L)
+        assertEquals(1, launches)
+
+        // Next boot: BOOT_COUNT advances, so startup runs again.
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        MonjaroBootStart.onWheelKeyServiceConnected(context, monjaro = true, elapsedRealtimeMs = 15_000L)
+        assertEquals(2, launches)
+    }
+
+    @Test
+    fun bluetoothWakeDefaultsOnOnlyOnMonjaroAfterPhoneChosenAndExplicitChoiceWins() {
+        // Pure policy checks.
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetoothDefault(false, false, hasPhone = false, monjaro = false))
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetoothDefault(false, false, hasPhone = true, monjaro = false))
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetoothDefault(false, false, hasPhone = false, monjaro = true))
+        assertTrue(DiPlayPreferences.connectOnPhoneBluetoothDefault(false, false, hasPhone = true, monjaro = true))
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetoothDefault(true, false, hasPhone = true, monjaro = true))
+        assertTrue(DiPlayPreferences.connectOnPhoneBluetoothDefault(true, true, hasPhone = false, monjaro = false))
+
+        // SharedPreferences integration.
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = true))
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = false))
+
+        DiPlayPreferences.savePhone(app, "12:34:56:78:9A:BC", "iPhone")
+        assertTrue(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = true))
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = false))
+
+        DiPlayPreferences.saveConnectOnPhoneBluetooth(app, false)
+        assertFalse(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = true))
+
+        DiPlayPreferences.saveConnectOnPhoneBluetooth(app, true)
+        assertTrue(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = false))
+    }
+}

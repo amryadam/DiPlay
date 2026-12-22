@@ -683,6 +683,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // onCreate asks too, but a head unit that only sleeps keeps this screen, and the car's Bluetooth may
         // have been off when the last session ended.
         com.shilapi.xcertplay.hud.CarMusicLinkDrop.restoreIfNeeded(this)
+        com.shilapi.xcertplay.hud.CarCallLinkDrop.restoreIfNeeded(this)
         applyFullscreenMode()
         // Returning from another activity can bring the head unit's own density back.
         if (enforceInterfaceSize()) render()
@@ -2494,6 +2495,19 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 AirPlayPersistence.loadCarMusicLinkDrop(this)) {
                 AirPlayPersistence.saveCarMusicLinkDrop(this, it)
                 markReconnectNeeded()
+            }
+            toggle(card, getString(R.string.settings_monjaro_car_call_link_drop),
+                getString(R.string.settings_monjaro_car_call_link_drop_description),
+                AirPlayPersistence.loadCarCallLinkDrop(this)) {
+                AirPlayPersistence.saveCarCallLinkDrop(this, it)
+                markReconnectNeeded()
+            }
+            if (MonjaroHeadUnit.detected) {
+                toggle(card, getString(R.string.settings_monjaro_call_mode),
+                    getString(R.string.settings_monjaro_call_mode_description),
+                    AirPlayPersistence.loadMonjaroCallMode(this)) {
+                    AirPlayPersistence.saveMonjaroCallMode(this, it)
+                }
             }
         }
         filteredSection(content, SettingsSection.CAR_BUTTON,

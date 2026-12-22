@@ -105,6 +105,18 @@ class MonjaroWirelessIpv4OnlyTest {
         assertTrue(CarPlayController.carMusicLinkDropEnabled(airPlayPrefs, monjaro = false))
     }
 
+    @Test
+    fun carCallLinkDropDefaultsTrueOnMonjaroAndRespectsSavedChoice() {
+        val airPlayPrefs = app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
+        airPlayPrefs.edit().clear().commit()
+        assertFalse(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = false))
+        assertTrue(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = true))
+        airPlayPrefs.edit().putBoolean("car_call_link_drop", false).commit()
+        assertFalse(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = true))
+        airPlayPrefs.edit().putBoolean("car_call_link_drop", true).commit()
+        assertTrue(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = false))
+    }
+
     private fun runtimeConfig(wirelessIpv4Only: Boolean = false) = CarPlayRuntimeConfig(
         mfiTarget = MfiTarget.LOCAL,
         transport = CarPlayTransport.WIRELESS,

@@ -253,9 +253,14 @@ class AndroidMediaSink(
     private val onScreenFirstFrame: (Int, Any) -> Unit = { _, _ -> },
     /** Opt-in (Monjaro wireless): software Opus packet-loss concealment for calls and Siri. */
     private val voiceLossRecovery: Boolean = false,
+    /** Experimental opt-in (Monjaro KX11, off by default): ECARX CarPlay call focus, usages and cabin mic. */
+    private val monjaroCallMode: () -> Boolean = { false },
 ) : MediaSink {
     // Each downlink publishes its own reference; a mic must match that stream and sample rate.
     private val callEchoReferences = ConcurrentHashMap<AudioStreamId, EchoReference>()
+    private val ecarxCallLock = Any()
+    private var ecarxCallStream: AudioStreamId? = null
+    private val ecarxCallFailedStreams = ConcurrentHashMap.newKeySet<AudioStreamId>()
     private val appContext = context?.applicationContext
     private val ambientSinkToken = AmbientMusicController.openSink(appContext, onAudioDiagnostic)
     private val audioManager = appContext?.getSystemService(AudioManager::class.java)
@@ -605,6 +610,10 @@ class AndroidMediaSink(
     }
 
     override fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) {
+        if (format.audioType == TELEPHONY_AUDIO_TYPE && !callPlaysAsMedia() && prepareEcarxCall(id)) {
+            enterCommunicationMode(id)
+            runCatching { onAudioDiagnostic("Audio: KX11 phone route prepared before playback stream=$id") }
+        }
         audioRenderer(id, format).start()
         if (format.audioType == "media") updateMediaAudio(id, true)
     }
@@ -621,6 +630,10 @@ class AndroidMediaSink(
         synchronized(this) {
             audioRenderers.remove(id)?.close()
             callEchoReferences.remove(id)
+        }
+        // A refused or missing microphone SETUP must not leave KX11's phone focus or communication mode held.
+        if (!microphoneUplinks.containsKey(id) && releaseEcarxCall(id)) {
+            restoreAudioMode(id)
         }
         updateMediaAudio(id, false)
     }
@@ -654,16 +667,19 @@ class AndroidMediaSink(
         // Microphone failures must not stop playback or later microphone work.
         try {
             val speakerphoneCall = config.audioType == "telephony" && callPlaysAsMedia()
+            val ecarxCallActive = config.audioType == TELEPHONY_AUDIO_TYPE && !speakerphoneCall && prepareEcarxCall(id)
             if (config.audioType == "telephony" && !speakerphoneCall) enterCommunicationMode(id)
             val uplink = microphoneUplinks.computeIfAbsent(id) {
                 MicrophoneUplink(config, onAudioDiagnostic,
                     speakerphoneCall = speakerphoneCall,
                     leaveCommunicationMode = { stillRecording -> leaveCommunicationMode(id, stillRecording) },
                     echoReference = if (config.audioType == TELEPHONY_AUDIO_TYPE) callEchoReferences[id] else null,
-                    audioManager = audioManager)
+                    audioManager = audioManager,
+                    monjaroCallMode = ecarxCallActive)
             }
             if (!uplink.start()) {
                 microphoneUplinks.remove(id, uplink)
+                releaseEcarxCall(id)
                 restoreAudioMode(id)
             }
         } catch (error: Exception) {
@@ -690,6 +706,7 @@ class AndroidMediaSink(
             microphoneUplinks.remove(id)?.close()
         } finally {
             val recorderNs = System.nanoTime()
+            releaseEcarxCall(id)
             restoreAudioMode(id)
             reportSlowMicrophoneStop(id, queuedNs, startNs, recorderNs, System.nanoTime())
         }
@@ -857,10 +874,44 @@ class AndroidMediaSink(
                 microphoneUplinks.values.forEach(MicrophoneUplink::close)
             } finally {
                 microphoneUplinks.clear()
+                releaseEcarxCall(null)
                 restoreAudioMode(null)
             }
         }
-        if (!done) Log.w("xcertplay-usb", "sink closed; microphone stop still running after ${CLOSE_MICROPHONE_WAIT_MILLIS}ms")
+        if (!done) {
+            releaseEcarxCall(null)
+            Log.w("xcertplay-usb", "sink closed; microphone stop still running after ${CLOSE_MICROPHONE_WAIT_MILLIS}ms")
+        }
+    }
+
+    private fun prepareEcarxCall(id: AudioStreamId): Boolean {
+        if (!EcarxCarPlayCall.isEnabled(monjaroCallMode)) return false
+        synchronized(ecarxCallLock) {
+            if (ecarxCallStream == id) return true
+            if (id in ecarxCallFailedStreams) return false
+            if (EcarxCarPlayCall.begin(audioManager)) {
+                ecarxCallStream = id
+                return true
+            }
+            ecarxCallFailedStreams.add(id)
+            runCatching { onAudioDiagnostic("Audio: KX11 call mode unavailable; falling back to standard call path stream=$id") }
+            return false
+        }
+    }
+
+    private fun isEcarxCallActive(id: AudioStreamId): Boolean =
+        synchronized(ecarxCallLock) { ecarxCallStream == id }
+
+    private fun releaseEcarxCall(id: AudioStreamId?): Boolean {
+        val shouldRelease = synchronized(ecarxCallLock) {
+            if (id != null) ecarxCallFailedStreams.remove(id) else ecarxCallFailedStreams.clear()
+            val active = ecarxCallStream ?: return@synchronized false
+            if (id != null && id != active) return@synchronized false
+            ecarxCallStream = null
+            true
+        }
+        if (shouldRelease) EcarxCarPlayCall.end(audioManager)
+        return shouldRelease
     }
 
     private fun videoDecoder(type: Int): VideoDecoder = synchronized(videoOwnershipLock) {
@@ -931,7 +982,10 @@ class AndroidMediaSink(
             echoReference = echoReference,
             voiceFilter = callVoiceFilter && format.audioType == TELEPHONY_AUDIO_TYPE,
         ).also {
-            if (format.audioType == TELEPHONY_AUDIO_TYPE) it.callBufferMillis = callBufferMillis
+            if (format.audioType == TELEPHONY_AUDIO_TYPE) {
+                it.callBufferMillis = callBufferMillis
+                it.ecarxCallPlayback = !callPlaysAsMedia() && isEcarxCallActive(id)
+            }
             it.voiceLossConcealment = voiceLossRecovery &&
                 format.codec == AudioCodecKind.OPUS &&
                 (format.audioType == TELEPHONY_AUDIO_TYPE || format.audioType == SPEECH_RECOGNITION_AUDIO_TYPE)
@@ -2143,6 +2197,8 @@ private class AudioRenderer(
     private var clockTrim: MediaClockTrim? = null
     /** Called when this call's track is routed to the earpiece; the sink moves the call to the loudspeaker. */
     @Volatile var onRoutedToEarpiece: (() -> Unit)? = null
+    /** Opt-in Monjaro KX11 call playback usages; set only after ECARX phone focus succeeded for this call. */
+    @Volatile var ecarxCallPlayback: Boolean = false
     private var routingListener: AudioRouting.OnRoutingChangedListener? = null
     private var lastPcmWriteNs = 0L
     private var rebufferCount = 0
@@ -2416,14 +2472,48 @@ private class AudioRenderer(
         var routeLabel: String
         diagnosticStage = "track-build"
         if (streamOverride == 0) {
-            attributes = audioAttributesFor(selection)
+            val ecarxAttrs = if (ecarxCallPlayback && selection.channel == AudioChannel.PHONE) {
+                EcarxCarPlayCall.playbackAttributes(format.rtpClockRate)
+            } else {
+                null
+            }
+            attributes = ecarxAttrs ?: audioAttributesFor(selection)
             routeLabel = "usage"
-            built = AudioTrack.Builder()
-                .setAudioAttributes(attributes)
-                .setAudioFormat(pcmFormat(encoding, channelMask))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(plan.trackBufferBytes)
-                .build()
+            built = if (ecarxAttrs != null) {
+                try {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(ecarxAttrs)
+                        .setAudioFormat(pcmFormat(encoding, channelMask))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(plan.trackBufferBytes)
+                        .build()
+                        .also { candidate ->
+                            if (candidate.state != AudioTrack.STATE_INITIALIZED) {
+                                runCatching { candidate.release() }
+                                throw IllegalStateException("KX11 call AudioTrack uninitialized state=${candidate.state}")
+                            }
+                        }
+                } catch (error: RuntimeException) {
+                    Log.w(TAG, "KX11 call playback attributes refused; falling back to standard call route", error)
+                    runCatching {
+                        report("Audio: KX11 call playback refused (${error.javaClass.simpleName}); using standard call route")
+                    }
+                    attributes = audioAttributesFor(selection)
+                    AudioTrack.Builder()
+                        .setAudioAttributes(attributes)
+                        .setAudioFormat(pcmFormat(encoding, channelMask))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(plan.trackBufferBytes)
+                        .build()
+                }
+            } else {
+                AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(pcmFormat(encoding, channelMask))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(plan.trackBufferBytes)
+                    .build()
+            }
         } else {
             val streamType = streamOverride
             routeLabel = "streamType=$streamType"
@@ -2492,8 +2582,8 @@ private class AudioRenderer(
             TAG,
             "audio route type=${format.payloadType} audioType=${format.audioType} " +
                 "mode=${if (advancedAudioChannelMapping) AudioChannelMappingMode.AUTOMOTIVE_BUS else AudioChannelMappingMode.MOBILE_COMPATIBLE} " +
-                "channel=${selection.channel} usage=${usageFor(selection.channel)} " +
-                "contentType=${contentTypeFor(selection.contentType)} " +
+                "channel=${selection.channel} usage=${trackAttributes?.usage ?: usageFor(selection.channel)} " +
+                "contentType=${trackAttributes?.contentType ?: contentTypeFor(selection.contentType)} " +
                 "streamOverride=$streamOverride " +
                 "focus=${if (audioFocusEnabled) "on" else "off"}",
         )

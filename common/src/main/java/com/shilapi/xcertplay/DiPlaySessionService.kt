@@ -62,8 +62,9 @@ class DiPlaySessionService : Service() {
         com.shilapi.xcertplay.hud.BydNavigationOutputs.endNow()
         MonjaroClusterMap.release()
         MonjaroTurnBroadcasts.release()
-        // And give back the car's Bluetooth music setting, which otherwise waits 20 s after the session.
+        // And give back the car's Bluetooth music and phone settings, which otherwise wait 20 s after the session.
         com.shilapi.xcertplay.hud.CarMusicLinkDrop.restoreNow(this)
+        com.shilapi.xcertplay.hud.CarCallLinkDrop.restoreNow(this)
         CarPlayBackgroundSession.stop()
         stopSelf()
     }

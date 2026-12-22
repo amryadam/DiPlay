@@ -5809,6 +5809,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             callVoiceFilter = AirPlayPersistence.loadCallVoiceFilter(this),
             callSpeakerphone = { AirPlayPersistence.loadCallSpeakerphone(this) },
             callMediaOutput = { AirPlayPersistence.loadCallMediaOutput(this) },
+            monjaroCallMode = { AirPlayPersistence.loadMonjaroCallMode(this) },
             // Only a SurfaceView honours release timestamps; smooth video always selects one.
             videoPacingDelayMillis = if (smoothVideo) smoothVideoDelayMillis(fps) else 0,
             mainVideoFrameRate = fps,
@@ -7146,8 +7147,9 @@ open class CarPlayHostActivity : ComponentActivity() {
             teardownExecutor.shutdown()
             mainHandler.post { completion() }
             if (terminateProcess) {
-                // The car's Bluetooth music setting is given back 20 s after a session; this process ends now.
+                // The car's Bluetooth music and phone settings are given back 20 s after a session; this process ends now.
                 com.shilapi.xcertplay.hud.CarMusicLinkDrop.restoreBeforeExit(applicationContext)
+                com.shilapi.xcertplay.hud.CarCallLinkDrop.restoreBeforeExit(applicationContext)
                 // Let a discarded icon edit reach the disk before the process ends.
                 iconExecutor.shutdown()
                 runCatching { iconExecutor.awaitTermination(ICON_IO_EXIT_WAIT_MILLIS, TimeUnit.MILLISECONDS) }

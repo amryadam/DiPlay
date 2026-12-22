@@ -91,6 +91,9 @@ object AirPlayPersistence {
     private const val KEY_CAR_BLUETOOTH_MUSIC_FOCUS = "car_bluetooth_music_focus"
     /** Read by CarPlayController under the same name. */
     private const val KEY_CAR_MUSIC_LINK_DROP = "car_music_link_drop"
+    /** Read by CarPlayController under the same name. */
+    private const val KEY_CAR_CALL_LINK_DROP = "car_call_link_drop"
+    private const val KEY_MONJARO_CALL_MODE = "monjaro_call_mode"
     private const val KEY_CALL_ECHO_CANCELLATION = "call_echo_cancellation"
     private const val KEY_CALL_VOICE_FILTER = "call_voice_filter"
     private const val KEY_CALL_SPEAKERPHONE = "call_speakerphone"
@@ -890,6 +893,23 @@ object AirPlayPersistence {
 
     fun saveCarMusicLinkDrop(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_MUSIC_LINK_DROP, enabled).apply()
+    }
+
+    /** Drop the car's own Bluetooth phone (HFP client) link while CarPlay runs; defaults on for Monjaro KX11. */
+    fun loadCarCallLinkDrop(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CAR_CALL_LINK_DROP, MonjaroHeadUnit.detected)
+
+    fun saveCarCallLinkDrop(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_CALL_LINK_DROP, enabled).apply()
+    }
+
+    /** Experimental Monjaro KX11 CarPlay call focus, playback route and cabin call microphone; off by default. */
+    fun loadMonjaroCallMode(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MONJARO_CALL_MODE, false)
+
+    fun saveMonjaroCallMode(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_MONJARO_CALL_MODE, enabled).apply()
     }
 
     fun loadSmoothVideo(context: Context): Boolean =

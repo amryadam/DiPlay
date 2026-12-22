@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_car_call_link_drop">Drop the car\'s Bluetooth phone during CarPlay (experimental)</string>
+    <string name="settings_monjaro_car_call_link_drop_description">On some head units an incoming call rings on both the car\'s own Bluetooth phone and CarPlay, and the car takes the call audio. With this on, DiPlay drops the car\'s Bluetooth phone link to this session\'s iPhone while CarPlay runs and restores it when CarPlay ends, or the next time DiPlay opens if the head unit switches off first. Never drops the link during an active call. The pairing and contacts stay. Does nothing when CarPlay audio plays over the car\'s Bluetooth. Over a cable it uses the iPhone chosen in DiPlay. Applies at the next connection.</string>
+    <string name="settings_monjaro_call_mode">Monjaro CarPlay call audio and microphone (experimental)</string>
+    <string name="settings_monjaro_call_mode_description">Uses the Geely Monjaro KX11\'s CarPlay phone focus, call playback route and cabin call microphone instead of Android\'s standard call path. If the head unit refuses any part of it, DiPlay falls back to the standard call path within the same call, but calls may still have no sound on some firmware—turn this off if that happens. Applies to the next call.</string>
+</resources>
