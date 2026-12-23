@@ -994,6 +994,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         MonjaroClusterMapSettings.enableClusterMapOnce(applicationContext)
         MonjaroClusterMap.attach(applicationContext)
         MonjaroTurnBroadcasts.attach(applicationContext)
+        MonjaroHotspotFinder.attach(applicationContext)
         CarPlayCallKeys.install(applicationContext)
         CenterMapOverlay.requestShow = ::showCenterMap
         MapMirrors.sink = mirrorSink
