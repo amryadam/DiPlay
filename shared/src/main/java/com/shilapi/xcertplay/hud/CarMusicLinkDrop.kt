@@ -374,6 +374,9 @@ object CarMusicLinkDrop {
                 // This session leaves the link alone: end any earlier drop, also one of a replaced controller,
                 // and hand back a link a killed session left dropped.
                 if (this.owner != null) end(log) else scheduleRestore(log)
+                // A live session started even with this drop skipped: clear any prior wake hold so
+                // the driver's phone returning later can still wake CarPlay.
+                PhoneWakeHold.sessionStarted(appContext)
                 return@post
             }
             main.removeCallbacks(restoreLater)
@@ -393,6 +396,7 @@ object CarMusicLinkDrop {
             this.owner = owner
             this.address = address
             this.log = log
+            PhoneWakeHold.sessionStarted(appContext)
             register(appContext)
             withProxy { if (this.owner === owner) dropWith(it) }
         }
@@ -458,6 +462,7 @@ object CarMusicLinkDrop {
     }
 
     private fun end(log: (String) -> Unit) {
+        val appContext = app
         owner = null
         address = null
         this.log = {}
@@ -465,6 +470,7 @@ object CarMusicLinkDrop {
         resetCap()
         main.removeCallbacks(restoreLater)
         restorePending = false
+        if (appContext != null) PhoneWakeHold.sessionEnded(appContext)
         scheduleRestore(log)
     }
 
@@ -491,7 +497,12 @@ object CarMusicLinkDrop {
             return done()
         }
         withProxy { open ->
-            if (owner == null) CarMusicLinkGuard(journal(appContext)).restore(ProxyLink(open))?.let(log)
+            if (owner == null) {
+                val guard = CarMusicLinkGuard(journal(appContext))
+                // Both restoring priority and calling connect() can make the car raise ACL_CONNECTED.
+                if (open != null && guard.pending()) PhoneWakeHold.linkGiveBack(appContext)
+                guard.restore(ProxyLink(open))?.let(log)
+            }
             closeProxyIfIdle()
             done()
         }

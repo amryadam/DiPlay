@@ -21,6 +21,7 @@ class DiPlaySessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            com.shilapi.xcertplay.hud.PhoneWakeHold.driverEnded(this)
             CarPlayBackgroundSession.stop()
             stopSelf()
             return START_NOT_STICKY
@@ -62,6 +63,9 @@ class DiPlaySessionService : Service() {
         com.shilapi.xcertplay.hud.BydNavigationOutputs.endNow()
         MonjaroClusterMap.release()
         MonjaroTurnBroadcasts.release()
+        // Record the driver's exit before giving the Bluetooth links back so a resulting ACL_CONNECTED
+        // cannot reopen DiPlay right away.
+        com.shilapi.xcertplay.hud.PhoneWakeHold.driverEnded(this)
         // And give back the car's Bluetooth music and phone settings, which otherwise wait 20 s after the session.
         com.shilapi.xcertplay.hud.CarMusicLinkDrop.restoreNow(this)
         com.shilapi.xcertplay.hud.CarCallLinkDrop.restoreNow(this)

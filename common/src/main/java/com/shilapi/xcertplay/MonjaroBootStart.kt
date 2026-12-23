@@ -10,6 +10,7 @@ import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import com.shilapi.xcertplay.hud.CarCallLinkDrop
+import com.shilapi.xcertplay.hud.CarMusicLinkDrop
 import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import com.shilapi.xcertplay.telecom.PhoneAudioRoute
 import java.util.UUID
@@ -141,9 +142,12 @@ internal object MonjaroBootStart {
         if (monjaro && (!isUserUnlocked(context) || hasLaunchedThisBoot(context, bootCount))) return
         // Starts the watcher for other apps' calls when that setting is on, even without opening DiPlay.
         PhoneAudioRoute.attach(context)
-        // If the previous drive ended by power-off mid-session, give the car's Bluetooth phone link back
-        // even when "Start with the car" is off.
-        if (monjaro) CarCallLinkDrop.restoreIfNeeded(context)
+        // If the previous drive ended by power-off mid-session, give the car's Bluetooth phone and
+        // music links back even when "Start with the car" is off.
+        if (monjaro) {
+            CarCallLinkDrop.restoreIfNeeded(context)
+            CarMusicLinkDrop.restoreIfNeeded(context)
+        }
         val launchEnabled = AirPlayPersistence.loadAutoStartOnBoot(context)
         StartupDiagnosticSnapshot.received(context, launchEnabled)
         if (!launchEnabled) return

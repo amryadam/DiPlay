@@ -92,8 +92,10 @@ internal object MonjaroClusterMap {
 
     private val main = Handler(Looper.getMainLooper())
     private val workerLock = Any()
+    private val displayListenerLock = Any()
     private var workerThread: HandlerThread? = null
     private var worker: Handler? = null
+    private var displayListenerManager: DisplayManager? = null
 
     @Volatile private var app: Context? = null
     @Volatile private var ecarx: Boolean? = null
@@ -102,6 +104,7 @@ internal object MonjaroClusterMap {
     @Volatile private var hud = false
     @Volatile private var builtHud = false
 
+    private var sessionConnected = false
     private var connected = false
     private var wm: WindowManager? = null
     private var root: SoftEdgeFrame? = null
@@ -121,11 +124,55 @@ internal object MonjaroClusterMap {
     private val connectionListener: (Boolean) -> Unit = { on -> onConnected(on) }
     private val streamListener: (Boolean) -> Unit = { active -> onStreamActive(active) }
     private val uiFilter: (Boolean) -> Boolean = { requested -> clusterUi(requested) }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            if (displayId != DISPLAY_ID) return
+            val ctx = app ?: return
+            // Re-probe displays now that display 2 appeared (it can come up after boot).
+            synchronized(this@MonjaroClusterMap) { ecarx = null }
+            if (shouldSetupOnDisplayAdded(
+                    displayId = displayId,
+                    attached = attached,
+                    sessionConnected = sessionConnected,
+                    mapEnabled = AirPlayPersistence.loadClusterMapEnabled(ctx),
+                    active = active(ctx),
+                    hasWindow = root != null,
+                )
+            ) {
+                setupConnectedSession(ctx)
+            }
+        }
+
+        override fun onDisplayRemoved(displayId: Int) {
+            if (displayId != DISPLAY_ID) return
+            synchronized(this@MonjaroClusterMap) { ecarx = null }
+            if (shouldCloseWindowOnDisplayRemoved(displayId = displayId, hasWindow = root != null)) {
+                closeWindow()
+            }
+        }
+
+        override fun onDisplayChanged(displayId: Int) = Unit
+    }
 
     /** Pure check: display 2 exists and no display name contains `fission_bg`. */
     internal fun hasClusterDisplay(displays: List<DisplayInfo>): Boolean =
         displays.none { it.name?.contains(FISSION_BG) == true } &&
             displays.any { it.displayId == DISPLAY_ID }
+
+    /** Pure decision: whether a newly-added display should run the connected cluster map setup. */
+    internal fun shouldSetupOnDisplayAdded(
+        displayId: Int,
+        attached: Boolean,
+        sessionConnected: Boolean,
+        mapEnabled: Boolean,
+        active: Boolean,
+        hasWindow: Boolean,
+    ): Boolean =
+        displayId == DISPLAY_ID && attached && sessionConnected && mapEnabled && active && !hasWindow
+
+    /** Pure decision: whether a removed display should close the overlay window so it can be recreated later. */
+    internal fun shouldCloseWindowOnDisplayRemoved(displayId: Int, hasWindow: Boolean): Boolean =
+        displayId == DISPLAY_ID && hasWindow
 
     /** Clamps a HUD map rectangle inside display 2's 728x190 strip at y=720. */
     internal fun clampHudGeometry(x: Int, y: Int, width: Int, height: Int): Geometry {
@@ -254,6 +301,7 @@ internal object MonjaroClusterMap {
         app = appCtx
         if (attached) return
         attached = true
+        registerDisplayListener(appCtx)
         CarPlayGlance.addConnectionListener(connectionListener)
         MapMirrors.addStreamListener(streamListener)
         if (CarPlayGlance.snapshot().connected) {
@@ -266,6 +314,8 @@ internal object MonjaroClusterMap {
         attached = false
         CarPlayGlance.removeConnectionListener(connectionListener)
         MapMirrors.removeStreamListener(streamListener)
+        unregisterDisplayListener()
+        synchronized(this) { ecarx = null }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             teardownSession()
             app = null
@@ -278,6 +328,8 @@ internal object MonjaroClusterMap {
             }
         }
     }
+
+    internal fun hasWindowForTest(): Boolean = root != null
 
     fun setTurnCard(
         next: ClusterTurnGuidance?,
@@ -328,20 +380,44 @@ internal object MonjaroClusterMap {
         return true
     }
 
+    private fun registerDisplayListener(context: Context) {
+        synchronized(displayListenerLock) {
+            if (displayListenerManager != null) return
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+            runCatching {
+                dm.registerDisplayListener(displayListener, main)
+                displayListenerManager = dm
+            }.onFailure { Log.w(TAG, "display listener registration failed", it) }
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        val dm = synchronized(displayListenerLock) {
+            displayListenerManager.also { displayListenerManager = null }
+        } ?: return
+        runCatching { dm.unregisterDisplayListener(displayListener) }
+    }
+
     private fun onConnected(on: Boolean) {
         main.post {
             val ctx = app ?: return@post
             if (on) {
-                registerCommands(ctx)
-                if (active(ctx) && AirPlayPersistence.loadClusterMapEnabled(ctx)) {
-                    registerMapReceiver(ctx)
-                    BydNavigationOutputs.clusterUiFilter = uiFilter
-                    connected = true
-                    create(ctx)
-                }
+                if (!attached) return@post
+                sessionConnected = true
+                setupConnectedSession(ctx)
             } else {
                 teardownSession()
             }
+        }
+    }
+
+    private fun setupConnectedSession(ctx: Context) {
+        registerCommands(ctx)
+        if (active(ctx) && AirPlayPersistence.loadClusterMapEnabled(ctx)) {
+            registerMapReceiver(ctx)
+            BydNavigationOutputs.clusterUiFilter = uiFilter
+            connected = true
+            create(ctx)
         }
     }
 
@@ -354,6 +430,7 @@ internal object MonjaroClusterMap {
         if (BydNavigationOutputs.clusterUiFilter === uiFilter) {
             BydNavigationOutputs.clusterUiFilter = null
         }
+        sessionConnected = false
         connected = false
         val wasWanted = wanted
         val wasHud = builtHud

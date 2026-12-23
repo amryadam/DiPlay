@@ -986,9 +986,9 @@ class AndroidMediaSink(
                 it.callBufferMillis = callBufferMillis
                 it.ecarxCallPlayback = !callPlaysAsMedia() && isEcarxCallActive(id)
             }
-            it.voiceLossConcealment = voiceLossRecovery &&
-                format.codec == AudioCodecKind.OPUS &&
-                (format.audioType == TELEPHONY_AUDIO_TYPE || format.audioType == SPEECH_RECOGNITION_AUDIO_TYPE)
+            val voiceLoss = MediaAudioBuffer.voiceLossBuffering(voiceLossRecovery, format.audioType, format.codec)
+            it.voiceLossConcealment = voiceLoss
+            it.voiceLossBuffered = voiceLoss
             it.readMusicVolume = ::readMusicVolume
             it.setNavigationAttenuationDb(navigationAttenuationDb)
             it.setCallAttenuationDb(callAttenuationDb)
@@ -2159,6 +2159,12 @@ private class AudioRenderer(
      * A property like [callBufferMillis] so reflection tests keep finding the 13-arg constructor.
      */
     var voiceLossConcealment = false
+    /**
+     * Voice start reserve and underrun rebuffering for wireless OPUS calls and Siri, set once before [start].
+     * Kept separate from [voiceLossConcealment] so falling back to MediaCodec after repeated decoder failures
+     * does not disable buffering for the rest of the stream.
+     */
+    var voiceLossBuffered = false
     private var concealer: VoiceLossConcealer? = null
     private var decoderUnavailablePackets = 0
     private var outputBuffers = 0
@@ -2465,8 +2471,9 @@ private class AudioRenderer(
         actualLegacyStreamType = streamOverride.takeIf { it != 0 }
         var attributes = audioAttributesFor(selection, streamOverride)
         trackAttributes = attributes
+        val reserveMillis = MediaAudioBuffer.voiceReserveMillis(format.audioType, callBufferMillis, voiceLossBuffered)
         val plan = MediaAudioBuffer.plan(streamChannel() == AudioChannel.MEDIA,
-            format.sampleRate, format.channels, minBuffer, mediaBufferMillis, callBufferMillis)
+            format.sampleRate, format.channels, minBuffer, mediaBufferMillis, reserveMillis)
         bytesPerSecond = format.sampleRate * frameBytes
         val built: AudioTrack
         var routeLabel: String
@@ -3269,11 +3276,13 @@ private class AudioRenderer(
 
     private fun maintainPlaybackBuffer() {
         val track = track ?: return
-        if (bufferProgress.shouldRebuffer(streamChannel() == AudioChannel.MEDIA, playbackStarted,
+        if (bufferProgress.shouldRebuffer(
+                MediaAudioBuffer.rebuffers(streamChannel() == AudioChannel.MEDIA, voiceLossBuffered),
+                playbackStarted,
                 track.underrunCount > underrunsAtPlaybackStart, queue.isEmpty(), track.playbackHeadPosition,
                 startThresholdBytes / 2L)) {
             // The hardware buffer has starved below the recovery floor. Pause without flushing
-            // or discarding PCM, then use the configured start threshold again when music resumes.
+            // or discarding PCM, then use the configured start threshold again when playback resumes.
             track.pause()
             playbackStarted = false
             // Pausing retains queued PCM. Count it toward the restart threshold so a

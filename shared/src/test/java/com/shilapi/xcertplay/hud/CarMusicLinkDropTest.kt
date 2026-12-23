@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.provider.Settings
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,6 +72,9 @@ class CarMusicLinkDropTest {
         shadowOf(adapter).setBondedDevices(setOf(phone))
         offerProfile()
         sink.priorities[address] = 100
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        app.getSharedPreferences(PhoneWakeHold.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        PhoneWakeHold.resetProvidersForTest()
         // The drop is one object for the whole process, and each test starts the clock anew.
         for (name in listOf("owner", "address", "proxy", "receiver", "app")) field(name).set(null, null)
         for (name in listOf("proxyRequested", "unavailable", "restorePending", "dropMissedProxy", "capped")) {
@@ -78,6 +83,12 @@ class CarMusicLinkDropTest {
         field("lastPromptDrop").set(null, -500L)
         (field("dropTimes").get(null) as MutableCollection<*>).clear()
         (field("waiting").get(null) as MutableCollection<*>).clear()
+    }
+
+    @After
+    fun tearDown() {
+        PhoneWakeHold.resetProvidersForTest()
+        app.getSharedPreferences(PhoneWakeHold.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     /** The shadow forgets the profile once its proxy was closed. */
@@ -259,6 +270,36 @@ class CarMusicLinkDropTest {
                 member.parameterTypes.joinToString("", "(", ")") { descriptor(it) } + descriptor(member.returnType)
         }
         assertEquals(members, CarMusicLinkDrop.HIDDEN_API_EXEMPTIONS.toList())
+    }
+
+    @Test
+    fun disabledStartClearsDriverWakeHold() {
+        PhoneWakeHold.driverEnded(app)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+
+        start(enabled = false)
+
+        assertFalse(PhoneWakeHold.holdsWake(app))
+    }
+
+    @Test
+    fun stopThenDelayedGiveBackMarksWakeHold() {
+        sink.up += phone
+        start()
+        assertFalse(PhoneWakeHold.holdsWake(app))
+
+        stop()
+        idle(19_900)
+        assertFalse(PhoneWakeHold.holdsWake(app))
+
+        idle(200)
+        assertEquals(listOf("setPriority 0", "disconnect", "setPriority 100", "connect"), sink.calls)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+
+        idle(59_800)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+        idle(200)
+        assertFalse(PhoneWakeHold.holdsWake(app))
     }
 
     private companion object {

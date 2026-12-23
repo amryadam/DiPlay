@@ -16,9 +16,17 @@ import java.util.Locale
  * [AudioRecord] rejects these presets, so the stream is opened natively. The car's processing already
  * cancels speaker echo, so DiPlay adds no echo canceller or platform effect on top (see [MicrophoneUplink]).
  */
-internal class EcarxCallMicrophone private constructor(
-    private var handle: Long,
+internal class EcarxCallMicrophone internal constructor(
+    handle: Long,
     private val gain: Double,
+    private val onStart: (Long) -> Int = { h -> nativeStart(h) },
+    private val onStop: (Long) -> Int = { h -> nativeStop(h) },
+    private val onRead: (Long, ByteArray, Int, Int, Int) -> Int = { h, buf, off, size, timeout ->
+        nativeRead(h, buf, off, size, timeout)
+    },
+    private val onTimestamp: (Long, LongArray) -> Int = { h, out -> nativeTimestamp(h, out) },
+    private val onClose: (Long) -> Unit = { h -> nativeClose(h) },
+    private val onLevelLog: (String) -> Unit = { message -> Log.i(TAG, message) },
 ) : MicrophoneRecorder {
     @Volatile private var started = false
     private var squares = 0.0
@@ -26,62 +34,69 @@ internal class EcarxCallMicrophone private constructor(
     private var peak = 0
     private var clipped = 0L
 
+    // Keeps native memory alive while a blocked read (up to 1 s) outlives close()'s 500 ms join,
+    // and writes the level summary only once the last read has finished measuring and freed it.
+    private val nativeHandle = RefCountedNativeHandle(handle) { h ->
+        onClose(h)
+        logLevels()
+    }
+
     override val state: Int
-        get() = if (handle != 0L) AudioRecord.STATE_INITIALIZED else AudioRecord.STATE_UNINITIALIZED
+        get() = if (nativeHandle.isOpen) AudioRecord.STATE_INITIALIZED else AudioRecord.STATE_UNINITIALIZED
 
     override val recordingState: Int
-        get() = if (started) AudioRecord.RECORDSTATE_RECORDING else AudioRecord.RECORDSTATE_STOPPED
+        get() = if (started && nativeHandle.isOpen) AudioRecord.RECORDSTATE_RECORDING else AudioRecord.RECORDSTATE_STOPPED
 
     override val audioSessionId: Int get() = 0
 
     override fun routedDeviceType(): Int = AudioDeviceInfo.TYPE_BUILTIN_MIC
 
     override fun startRecording() {
-        val h = handle
-        started = h != 0L && nativeStart(h) == 0
+        started = nativeHandle.withHandle(false) { h ->
+            onStart(h) == 0 && nativeHandle.isOpen
+        }
     }
 
     override fun stop() {
-        val h = handle
-        if (h != 0L) nativeStop(h)
-        started = false
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, size: Int): Int {
-        val h = handle
-        if (h == 0L) return AudioRecord.ERROR_INVALID_OPERATION
-        val read = nativeRead(h, buffer, offset, size, READ_TIMEOUT_MILLIS)
-        if (read > 0) measure(buffer, offset, read)
-        return when {
-            read >= 0 -> read
-            read == AAUDIO_ERROR_DISCONNECTED -> AudioRecord.ERROR_DEAD_OBJECT
-            else -> AudioRecord.ERROR
+        try {
+            nativeHandle.withHandle(Unit) { h -> onStop(h) }
+        } finally {
+            started = false
         }
     }
 
-    override fun timestamp(into: AudioTimestamp): Boolean {
-        val h = handle
-        if (h == 0L) return false
-        val values = LongArray(2)
-        if (nativeTimestamp(h, values) != 0) return false
-        into.framePosition = values[0]
-        into.nanoTime = values[1]
-        return true
-    }
+    override fun read(buffer: ByteArray, offset: Int, size: Int): Int =
+        nativeHandle.withHandle(AudioRecord.ERROR_INVALID_OPERATION) { h ->
+            val read = onRead(h, buffer, offset, size, READ_TIMEOUT_MILLIS)
+            if (read > 0) measure(buffer, offset, read)
+            when {
+                read >= 0 -> read
+                read == AAUDIO_ERROR_DISCONNECTED -> AudioRecord.ERROR_DEAD_OBJECT
+                else -> AudioRecord.ERROR
+            }
+        }
+
+    override fun timestamp(into: AudioTimestamp): Boolean =
+        nativeHandle.withHandle(false) { h ->
+            val values = LongArray(2)
+            if (onTimestamp(h, values) != 0) return@withHandle false
+            into.framePosition = values[0]
+            into.nanoTime = values[1]
+            true
+        }
 
     override fun release() {
-        val h = handle
-        handle = 0L
         started = false
-        if (h != 0L) nativeClose(h)
-        if (h != 0L && samples > 0) {
-            val rms = kotlin.math.sqrt(squares / samples)
-            Log.i(
-                TAG,
-                "Microphone: car call microphone sent ${samples / 1000}k samples at gain=${gain}x: " +
-                    "rms ${dbfs(rms)} dBFS, peak ${dbfs(peak.toDouble())} dBFS, clipped $clipped",
-            )
-        }
+        nativeHandle.close()
+    }
+
+    private fun logLevels() {
+        if (samples <= 0) return
+        val rms = kotlin.math.sqrt(squares / samples)
+        onLevelLog(
+            "Microphone: car call microphone sent ${samples / 1000}k samples at gain=${gain}x: " +
+                "rms ${dbfs(rms)} dBFS, peak ${dbfs(peak.toDouble())} dBFS, clipped $clipped",
+        )
     }
 
     private fun measure(buffer: ByteArray, offset: Int, bytes: Int) {

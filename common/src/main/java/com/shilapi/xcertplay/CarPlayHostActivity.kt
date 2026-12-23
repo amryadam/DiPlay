@@ -585,7 +585,7 @@ open class CarPlayHostActivity : ComponentActivity() {
     private var autoStartOnBoot = false
     private var manufacturer = AirPlayPersistence.DEFAULT_MANUFACTURER
     private var model = AirPlayPersistence.DEFAULT_MODEL
-    private var oemLabel = AirPlayPersistence.DEFAULT_OEM_LABEL
+    private var oemLabel = AirPlayPersistence.defaultOemLabel()
     private var fps = AirPlayDisplaySettings.DEFAULT_FPS
     private var widthPhysicalMm = AirPlayDisplaySettings.DEFAULT_WIDTH_PHYSICAL_MM
     private var physicalSizeBasis = AirPlayDisplaySettings.DEFAULT_PHYSICAL_SIZE_BASIS
@@ -1748,12 +1748,32 @@ open class CarPlayHostActivity : ComponentActivity() {
     private var adbClusterConfigured = false
     // Whether the running session's cluster stream was sized for a physical cluster display.
     private var clusterStreamOnDisplay = false
+    // Whether the running session's cluster stream was configured for the Monjaro KX11 display 2.
+    private var monjaroClusterStreamConfigured = false
 
     // DiLink 3 creates its cluster display only after DiPlay first projects to the cluster, which can
-    // finish after the session has already asked for the virtual fallback stream.
+    // finish after the session has already asked for the virtual fallback stream. On the Monjaro KX11,
+    // display 2 can also appear after DiPlay starts at boot.
     private val clusterDisplayListener = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
             if (isDestroyed || !AirPlayPersistence.loadClusterMapEnabled(this@CarPlayHostActivity)) return
+            // A KX11 whose display 2 is not the Monjaro panel keeps the projection path below.
+            if (displayId == MonjaroClusterMap.DISPLAY_ID && MonjaroClusterMap.active(this@CarPlayHostActivity)) {
+                if (shouldReconnectForMonjaroClusterDisplay(
+                        monjaro = true,
+                        displayId = displayId,
+                        mapEnabled = true,
+                        hasController = controller != null,
+                        monjaroStreamConfigured = monjaroClusterStreamConfigured,
+                        monjaroDisplayActive = true,
+                        reconnectScheduled = reconnectScheduled,
+                    )
+                ) {
+                    appendLog("Cluster map: Monjaro display $displayId appeared")
+                    reconnectAfterLoss("Cluster display appeared; requesting its stream")
+                }
+                return
+            }
             val display = ClusterMapPresentation.findDisplay(this@CarPlayHostActivity, effectiveClusterTheme())
             if (display?.displayId != displayId) return
             appendLog("Cluster map: display ${display.name} appeared")
@@ -1769,6 +1789,7 @@ open class CarPlayHostActivity : ComponentActivity() {
     private fun clusterDisplayConfig(): AirPlayDisplayConfig? {
         adbClusterConfigured = false
         clusterStreamOnDisplay = false
+        monjaroClusterStreamConfigured = false
         requestedSmallWindowForStream = null
         if (!AirPlayPersistence.loadClusterMapEnabled(this)) return null
         // A route that found no projection display this run gets the stream a unit without one gets (#1327).
@@ -1859,6 +1880,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             }
         }
         if (MonjaroClusterMap.active(this)) {
+            monjaroClusterStreamConfigured = true
             return MonjaroClusterMap.streamConfig(this, { largerCanvasSupport(it).supported }, ::appendLog)
         }
         // Fallback for head units without physical cluster projection (e.g. DiLink 3.0/3.5 without digital cluster):
@@ -7105,6 +7127,8 @@ open class CarPlayHostActivity : ComponentActivity() {
 
     private fun exitApplication() {
         if (shuttingDown.get()) return
+        // Record the driver's intentional exit before shutdown gives back Bluetooth links or kills the process.
+        com.shilapi.xcertplay.hud.PhoneWakeHold.driverEnded(this)
         restoreSettingsBaseline()
         finishAndRemoveTask()
         shutdown(terminateProcess = true, reason = "settings exit application")
@@ -7950,6 +7974,27 @@ internal fun statusBarHiddenByAnotherWindow(display: CarPlaySessionDisplay, widt
     statusBarShown: Boolean?): Boolean =
     !display.hideTopBar && display.statusBarShown == true && statusBarShown == false &&
         width == display.windowWidth && height > display.windowHeight
+
+/**
+ * Whether a late-appearing display 2 on the Geely Monjaro KX11 should trigger a one-shot
+ * reconnect to request the Monjaro cluster stream instead of the virtual fallback stream.
+ */
+internal fun shouldReconnectForMonjaroClusterDisplay(
+    monjaro: Boolean,
+    displayId: Int,
+    mapEnabled: Boolean,
+    hasController: Boolean,
+    monjaroStreamConfigured: Boolean,
+    monjaroDisplayActive: Boolean = true,
+    reconnectScheduled: Boolean = false,
+): Boolean =
+    monjaro &&
+        displayId == MonjaroClusterMap.DISPLAY_ID &&
+        mapEnabled &&
+        hasController &&
+        !monjaroStreamConfigured &&
+        monjaroDisplayActive &&
+        !reconnectScheduled
 
 /** Process-local hand-off for keeping the CarPlay session alive while no Activity is visible. */
 internal object CarPlayBackgroundSession {

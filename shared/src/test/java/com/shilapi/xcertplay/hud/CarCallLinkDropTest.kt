@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Looper
+import android.provider.Settings
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -123,22 +125,27 @@ class CarCallLinkDropTest {
         offerProfile()
         client.priorities[phone] = 100
         app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_NORMAL
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
         app.getSharedPreferences("diplay_car_call_link", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences(PhoneWakeHold.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        PhoneWakeHold.resetProvidersForTest()
         resetDropState()
     }
 
+    @After
+    fun tearDown() {
+        resetDropState()
+        PhoneWakeHold.resetProvidersForTest()
+        app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_NORMAL
+        app.getSharedPreferences("diplay_car_call_link", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences(PhoneWakeHold.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     private fun resetDropState() {
-        for (name in listOf("owner", "address", "proxy", "receiver", "app")) field(name).set(null, null)
-        for (name in listOf("proxyRequested", "unavailable", "restorePending", "dropMissedProxy", "deferredByCall", "capped")) {
-            field(name).set(null, false)
-        }
-        field("lastPromptDrop").set(null, -500L)
-        (field("dropTimes").get(null) as MutableCollection<*>).clear()
-        (field("waiting").get(null) as MutableCollection<*>).clear()
+        CarCallLinkDrop.resetForTest()
     }
 
     private fun offerProfile() = shadowOf(adapter).setProfileProxy(HEADSET_CLIENT, client)
-    private fun field(name: String) = CarCallLinkDrop::class.java.getDeclaredField(name).apply { isAccessible = true }
     private fun idle(millis: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
     private fun start(owner: Any = controller, enabled: Boolean = true) {
@@ -310,6 +317,108 @@ class CarCallLinkDropTest {
         assertTrue(members.any { "->setPriority(" in it })
         assertTrue(members.any { "->getCurrentCalls(" in it })
         assertTrue(members.any { "->getAudioState(" in it })
+    }
+
+    @Test
+    fun nonNormalAudioModePostponesDropLogsOnceAndRetriesUntilNormalWithoutBluetoothEvents() {
+        client.up += phoneDevice
+        val audioManager = app.getSystemService(AudioManager::class.java)
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+        start()
+        assertTrue(client.calls.isEmpty())
+        assertEquals(100, client.priorities[phone])
+        assertEquals(listOf(phoneDevice), client.up)
+        assertEquals(1, lines.size)
+        assertTrue(lines.single().contains("a call is active"))
+
+        // While the mode stays non-normal, polling retries every 2 s without repeating the postponement log.
+        idle(6_000)
+        assertTrue(client.calls.isEmpty())
+        assertEquals(listOf(phoneDevice), client.up)
+        assertEquals(3, CarCallLinkDrop.callPollRuns)
+        assertEquals(1, lines.size)
+
+        // Mode returns to normal with no Bluetooth broadcast at all: the next poll holds and drops the link.
+        audioManager.mode = AudioManager.MODE_NORMAL
+        idle(2_000)
+        assertEquals(4, CarCallLinkDrop.callPollRuns)
+        assertEquals(listOf("setPriority 0", "disconnect"), client.calls)
+        assertEquals(0, client.priorities[phone])
+        assertTrue(client.up.isEmpty())
+
+        // Polling stops once the drop succeeds.
+        idle(10_000)
+        assertEquals(4, CarCallLinkDrop.callPollRuns)
+    }
+
+    @Test
+    fun stopCancelsDeferredCallPolling() {
+        client.up += phoneDevice
+        val audioManager = app.getSystemService(AudioManager::class.java)
+        audioManager.mode = AudioManager.MODE_IN_CALL
+
+        start()
+        idle(2_000)
+        assertEquals(1, CarCallLinkDrop.callPollRuns)
+
+        stop()
+        audioManager.mode = AudioManager.MODE_NORMAL
+        idle(10_000)
+        assertEquals(1, CarCallLinkDrop.callPollRuns)
+        assertTrue(client.calls.isEmpty())
+    }
+
+    @Test
+    fun callingStartTwiceRunsOnlyOneCallPollLoopAndLogsPostponementOnce() {
+        client.up += phoneDevice
+        app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
+
+        start()
+        start()
+        idle(500)
+        assertEquals(0, CarCallLinkDrop.callPollRuns)
+        assertEquals(1, lines.size)
+
+        // One poll loop runs once every 2 s (3 runs in 6 s), never two overlapping loops.
+        idle(6_000)
+        assertEquals(3, CarCallLinkDrop.callPollRuns)
+        assertEquals(1, lines.size)
+
+        // A replacement owner also replaces the loop rather than adding a second one.
+        start(owner = Any())
+        idle(6_000)
+        assertEquals(6, CarCallLinkDrop.callPollRuns)
+    }
+
+    @Test
+    fun disabledStartClearsDriverWakeHold() {
+        PhoneWakeHold.driverEnded(app)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+
+        start(enabled = false)
+
+        assertFalse(PhoneWakeHold.holdsWake(app))
+    }
+
+    @Test
+    fun stopThenDelayedGiveBackMarksWakeHold() {
+        client.up += phoneDevice
+        start()
+        assertFalse(PhoneWakeHold.holdsWake(app))
+
+        stop()
+        idle(19_900)
+        assertFalse(PhoneWakeHold.holdsWake(app))
+
+        idle(200)
+        assertEquals(listOf("setPriority 0", "disconnect", "setPriority 100", "connect"), client.calls)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+
+        idle(59_800)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+        idle(200)
+        assertFalse(PhoneWakeHold.holdsWake(app))
     }
 
     private companion object {

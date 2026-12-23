@@ -1,18 +1,75 @@
 package com.shilapi.xcertplay
 
+import android.content.Context
+import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.os.Looper
 import com.shilapi.xcertplay.MonjaroClusterMap.DisplayInfo
 import com.shilapi.xcertplay.MonjaroClusterMap.Geometry
+import com.shilapi.xcertplay.glance.CarPlayGlance
+import com.shilapi.xcertplay.media.CarPlayNowPlaying
+import com.shilapi.xcertplay.orchestration.CarPlayController
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowBuild
+import org.robolectric.shadows.ShadowDisplayManager
+import org.robolectric.shadows.ShadowSettings
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
+@LooperMode(LooperMode.Mode.PAUSED)
 class MonjaroClusterMapTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val addedDisplays = mutableListOf<Int>()
+
+    @Before
+    fun setUp() {
+        resetState()
+    }
+
+    @After
+    fun tearDown() {
+        resetState()
+    }
+
+    private fun resetState() {
+        MonjaroClusterMap.release()
+        CarPlayGlance.setConnected(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        addedDisplays.forEach(ShadowDisplayManager::removeDisplay)
+        addedDisplays.clear()
+        ShadowSettings.setCanDrawOverlays(false)
+        ShadowBuild.setProduct("robolectric")
+        ShadowBuild.setDevice("robolectric")
+        ShadowBuild.setModel("robolectric")
+        app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()
+        shadowOf(app).clearBroadcastIntents()
+    }
+
+    private fun addDisplay(name: String = "HDMI"): Int {
+        val id = ShadowDisplayManager.addDisplay("w1920dp-h720dp-mdpi")
+        addedDisplays += id
+        shadowOf(app.getSystemService(DisplayManager::class.java).getDisplay(id)).setName(name)
+        return id
+    }
+
+    private fun receiversFor(action: String) =
+        shadowOf(app).registeredReceivers.filter { it.intentFilter?.hasAction(action) == true }
 
     @Test
     fun hasClusterDisplayRequiresDisplay2AndNoFissionBg() {
@@ -184,5 +241,229 @@ class MonjaroClusterMapTest {
                 currentlyEnabled = true,
             ),
         )
+    }
+
+    @Test
+    fun shouldSetupOnDisplayAddedChecksEveryPrecondition() {
+        assertTrue(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 2,
+                attached = true,
+                sessionConnected = true,
+                mapEnabled = true,
+                active = true,
+                hasWindow = false,
+            ),
+        )
+        assertFalse(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 1,
+                attached = true,
+                sessionConnected = true,
+                mapEnabled = true,
+                active = true,
+                hasWindow = false,
+            ),
+        )
+        assertFalse(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 2,
+                attached = false,
+                sessionConnected = true,
+                mapEnabled = true,
+                active = true,
+                hasWindow = false,
+            ),
+        )
+        assertFalse(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 2,
+                attached = true,
+                sessionConnected = false,
+                mapEnabled = true,
+                active = true,
+                hasWindow = false,
+            ),
+        )
+        assertFalse(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 2,
+                attached = true,
+                sessionConnected = true,
+                mapEnabled = false,
+                active = true,
+                hasWindow = false,
+            ),
+        )
+        assertFalse(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 2,
+                attached = true,
+                sessionConnected = true,
+                mapEnabled = true,
+                active = false,
+                hasWindow = false,
+            ),
+        )
+        assertFalse(
+            MonjaroClusterMap.shouldSetupOnDisplayAdded(
+                displayId = 2,
+                attached = true,
+                sessionConnected = true,
+                mapEnabled = true,
+                active = true,
+                hasWindow = true,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldCloseWindowOnDisplayRemovedRequiresDisplay2AndAnOpenWindow() {
+        assertTrue(MonjaroClusterMap.shouldCloseWindowOnDisplayRemoved(displayId = 2, hasWindow = true))
+        assertFalse(MonjaroClusterMap.shouldCloseWindowOnDisplayRemoved(displayId = 2, hasWindow = false))
+        assertFalse(MonjaroClusterMap.shouldCloseWindowOnDisplayRemoved(displayId = 1, hasWindow = true))
+    }
+
+    @Test
+    fun displayListenerSetsUpLateDisplay2ClosesOnRemoveRecreatesOnReturnAndUnregistersOnRelease() {
+        ShadowBuild.setProduct("kx11_high")
+        ShadowSettings.setCanDrawOverlays(true) // the map counts as enabled only with it
+        AirPlayPersistence.saveClusterMapEnabled(app, true)
+        // Display 1 exists at boot, display 2 does not exist yet.
+        assertEquals(1, addDisplay("Secondary"))
+
+        MonjaroClusterMap.attach(app)
+        CarPlayGlance.setConnected(true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(MonjaroClusterMap.hasWindowForTest())
+        assertEquals(0, receiversFor("hud.AAMAP_SHOW").size)
+        assertEquals(1, receiversFor("cp.siri").size)
+
+        // Display 2 appears while the session is already connected.
+        assertEquals(2, addDisplay("HDMI"))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(MonjaroClusterMap.hasWindowForTest())
+        assertEquals(1, receiversFor("hud.AAMAP_SHOW").size)
+        assertEquals(1, receiversFor("hud.AAMAP_HIDE").size)
+        assertEquals(1, receiversFor("cp.siri").size)
+
+        // Duplicate onDisplayAdded(2) is idempotent and does not double-register receivers.
+        val listener = ReflectionHelpers.getField<DisplayManager.DisplayListener>(MonjaroClusterMap, "displayListener")
+        listener.onDisplayAdded(2)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(MonjaroClusterMap.hasWindowForTest())
+        assertEquals(1, receiversFor("hud.AAMAP_SHOW").size)
+        assertEquals(1, receiversFor("cp.siri").size)
+
+        // Display 2 removed and returning closes the window and lets it recreate without duplicating receivers.
+        listener.onDisplayRemoved(2)
+        assertFalse(MonjaroClusterMap.hasWindowForTest())
+        listener.onDisplayAdded(2)
+        assertTrue(MonjaroClusterMap.hasWindowForTest())
+        assertEquals(1, receiversFor("hud.AAMAP_SHOW").size)
+        assertEquals(1, receiversFor("cp.siri").size)
+
+        // Lay the recreated window out first: Robolectric can't run a pending frame on a removed display.
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // Real DisplayManager removal dispatches onDisplayRemoved(2) and closes the window.
+        ShadowDisplayManager.removeDisplay(2)
+        addedDisplays.remove(2)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(MonjaroClusterMap.hasWindowForTest())
+
+        // Release unregisters display listener and broadcast receivers.
+        MonjaroClusterMap.release()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, receiversFor("hud.AAMAP_SHOW").size)
+        assertEquals(0, receiversFor("hud.AAMAP_HIDE").size)
+        assertEquals(0, receiversFor("cp.siri").size)
+        assertEquals(null, ReflectionHelpers.getField<DisplayManager?>(MonjaroClusterMap, "displayListenerManager"))
+    }
+
+    @Test
+    fun mConfigBroadcastsAndReceiversMatchLiteralContractAndLifecycle() {
+        ShadowBuild.setProduct("kx11_high")
+        ShadowSettings.setCanDrawOverlays(true) // the map counts as enabled only with it
+        AirPlayPersistence.saveClusterMapEnabled(app, true)
+        MonjaroClusterMapSettings.saveMapTarget(app, MonjaroClusterMapSettings.TARGET_DRIVER)
+        assertEquals(1, addDisplay("Secondary"))
+        assertEquals(2, addDisplay("HDMI"))
+
+        val controller = mock(CarPlayController::class.java)
+        `when`(controller.nowPlayingSnapshot()).thenReturn(CarPlayNowPlaying())
+        CarPlayMediaKeys.attach(app, controller)
+        try {
+            MonjaroClusterMap.attach(app)
+            CarPlayGlance.setConnected(true)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            // Incoming actions listened for (literal strings, not constants).
+            assertEquals(1, receiversFor("hud.AAMAP_SHOW").size)
+            assertEquals(1, receiversFor("hud.AAMAP_HIDE").size)
+            assertEquals(1, receiversFor("cp.siri").size)
+
+            // Driver-screen show/hide emits hud.AAMAP_SHOWN and hud.AAMAP_END.
+            shadowOf(app).clearBroadcastIntents()
+            app.sendBroadcast(Intent("hud.AAMAP_SHOW"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_SHOWN" })
+
+            shadowOf(app).clearBroadcastIntents()
+            app.sendBroadcast(Intent("hud.AAMAP_HIDE"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_END" })
+
+            // External Siri command triggers CarPlayMediaKeys.onExternalSiriKey().
+            app.sendBroadcast(Intent("cp.siri"))
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(controller, times(1)).requestSiri()
+
+            // HUD target emits hud.AAMAP_HUD_SHOWN and hud.AAMAP_HUD_END.
+            CarPlayGlance.setConnected(false)
+            shadowOf(Looper.getMainLooper()).idle()
+            MonjaroClusterMapSettings.saveMapTarget(app, MonjaroClusterMapSettings.TARGET_HUD)
+            CarPlayGlance.setConnected(true)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            shadowOf(app).clearBroadcastIntents()
+            app.sendBroadcast(Intent("hud.AAMAP_SHOW"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_HUD_SHOWN" })
+
+            shadowOf(app).clearBroadcastIntents()
+            app.sendBroadcast(Intent("hud.AAMAP_HIDE"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_HUD_END" })
+
+            // Releasing while shown sends the end broadcast, unregisters all receivers, and ignores later broadcasts.
+            app.sendBroadcast(Intent("hud.AAMAP_SHOW"))
+            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(app).clearBroadcastIntents()
+
+            MonjaroClusterMap.release()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_HUD_END" })
+            assertEquals(0, receiversFor("hud.AAMAP_SHOW").size)
+            assertEquals(0, receiversFor("hud.AAMAP_HIDE").size)
+            assertEquals(0, receiversFor("cp.siri").size)
+
+            shadowOf(app).clearBroadcastIntents()
+            app.sendBroadcast(Intent("hud.AAMAP_SHOW"))
+            app.sendBroadcast(Intent("hud.AAMAP_HIDE"))
+            app.sendBroadcast(Intent("cp.siri"))
+            shadowOf(Looper.getMainLooper()).idle()
+            val emittedAfterRelease = shadowOf(app).broadcastIntents.mapNotNull { it.action }
+            assertFalse(emittedAfterRelease.contains("hud.AAMAP_SHOWN"))
+            assertFalse(emittedAfterRelease.contains("hud.AAMAP_END"))
+            assertFalse(emittedAfterRelease.contains("hud.AAMAP_HUD_SHOWN"))
+            assertFalse(emittedAfterRelease.contains("hud.AAMAP_HUD_END"))
+            verify(controller, times(1)).requestSiri()
+        } finally {
+            CarPlayMediaKeys.detach(controller)
+        }
     }
 }

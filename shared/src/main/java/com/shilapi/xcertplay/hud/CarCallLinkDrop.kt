@@ -291,6 +291,8 @@ object CarCallLinkDrop {
     /** BluetoothHeadsetClient.STATE_AUDIO_DISCONNECTED, hidden from the public SDK. */
     private const val STATE_AUDIO_DISCONNECTED = 0
     private const val DEBOUNCE_MILLIS = 500L
+    /** Re-check interval while a drop is postponed by an active call or non-normal audio mode. */
+    private const val CALL_POLL_MILLIS = 2_000L
     /** Exact hidden members of BluetoothHeadsetClient used by this drop on Android 9 and 10. */
     internal val HIDDEN_API_EXEMPTIONS = arrayOf(
         "Landroid/bluetooth/BluetoothHeadsetClient;->connect(Landroid/bluetooth/BluetoothDevice;)Z",
@@ -325,8 +327,16 @@ object CarCallLinkDrop {
     private var capped = false
     private var lastPromptDrop = -DEBOUNCE_MILLIS
     private val dropTimes = ArrayDeque<Long>()
+    internal var callPollRuns = 0
+        private set
     private val drop = Runnable { withProxy { dropWith(it) } }
     private val promptDrop = Runnable { withProxy { if (dropWith(it)) scheduleDrop() } }
+    private val callPoll = Runnable {
+        callPollRuns++
+        val currentOwner = owner ?: return@Runnable
+        if (!deferredByCall || unavailable || capped) return@Runnable
+        withProxy { if (owner === currentOwner) dropWith(it) }
+    }
     private val restoreLater = Runnable { restore(restoreLog) }
     private val proxyTimeout = Runnable { if (proxy == null && waiting.isNotEmpty()) flush(null) }
 
@@ -352,6 +362,9 @@ object CarCallLinkDrop {
             if (skip != null) {
                 if (enabled) log(skip)
                 if (this.owner != null) end(log) else scheduleRestore(log)
+                // A live session started even with this drop skipped: clear any prior wake hold so
+                // the driver's phone returning later can still wake CarPlay.
+                PhoneWakeHold.sessionStarted(appContext)
                 return@post
             }
             main.removeCallbacks(restoreLater)
@@ -370,6 +383,7 @@ object CarCallLinkDrop {
             this.owner = owner
             this.address = address
             this.log = log
+            PhoneWakeHold.sessionStarted(appContext)
             register(appContext)
             withProxy { if (this.owner === owner) dropWith(it) }
         }
@@ -430,6 +444,7 @@ object CarCallLinkDrop {
     }
 
     private fun end(log: (String) -> Unit) {
+        val appContext = app
         owner = null
         address = null
         this.log = {}
@@ -438,6 +453,7 @@ object CarCallLinkDrop {
         resetCap()
         main.removeCallbacks(restoreLater)
         restorePending = false
+        if (appContext != null) PhoneWakeHold.sessionEnded(appContext)
         scheduleRestore(log)
     }
 
@@ -464,7 +480,12 @@ object CarCallLinkDrop {
             return done()
         }
         withProxy { open ->
-            if (owner == null) CarCallLinkGuard(journal(appContext)).restore(ProxyLink(appContext, open))?.let(log)
+            if (owner == null) {
+                val guard = CarCallLinkGuard(journal(appContext))
+                // Both restoring priority and calling connect() can make the car raise ACL_CONNECTED.
+                if (open != null && guard.pending()) PhoneWakeHold.linkGiveBack(appContext)
+                guard.restore(ProxyLink(appContext, open))?.let(log)
+            }
             closeProxyIfIdle()
             done()
         }
@@ -478,19 +499,23 @@ object CarCallLinkDrop {
         dropMissedProxy = open == null
         val link = ProxyLink(appContext, open)
         val guard = CarCallLinkGuard(journal(appContext))
+        val wasDeferred = deferredByCall
         val holdLine = if (open != null) guard.hold(link, phone) else null
         if (guard.deferredByCall) {
             deferredByCall = true
-            holdLine?.let(log)
+            if (!wasDeferred) holdLine?.let(log)
+            scheduleCallPoll()
             return false
         }
         val line = guard.drop(link, phone)
         if (guard.deferredByCall) {
             deferredByCall = true
-            log(listOfNotNull(holdLine, line).joinToString("; "))
+            if (!wasDeferred) log(listOfNotNull(holdLine, line).joinToString("; ")) else holdLine?.let(log)
+            scheduleCallPoll()
             return false
         }
         deferredByCall = false
+        main.removeCallbacks(callPoll)
         if (link.missingDisconnect) unavailable = true
         log(listOfNotNull(holdLine, line).joinToString("; "))
         if (guard.dropped) countDrop()
@@ -512,6 +537,17 @@ object CarCallLinkDrop {
     private fun scheduleDrop() {
         main.removeCallbacks(drop)
         main.postDelayed(drop, DEBOUNCE_MILLIS)
+    }
+
+    /**
+     * Re-checks every [CALL_POLL_MILLIS] while postponed: audio-mode changes do not send HFP
+     * broadcasts. Removing any prior callback guarantees at most one re-check loop.
+     */
+    private fun scheduleCallPoll() {
+        main.removeCallbacks(callPoll)
+        if (owner != null && deferredByCall && !unavailable && !capped) {
+            main.postDelayed(callPoll, CALL_POLL_MILLIS)
+        }
     }
 
     private fun dropNow() {
@@ -566,8 +602,36 @@ object CarCallLinkDrop {
     private fun unregister() {
         main.removeCallbacks(drop)
         main.removeCallbacks(promptDrop)
+        main.removeCallbacks(callPoll)
         receiver?.let { registered -> runCatching { app?.unregisterReceiver(registered) } }
         receiver = null
+    }
+
+    /** Clears in-memory state and queued callbacks for unit tests; SharedPreferences stay intact. */
+    internal fun resetForTest() {
+        main.removeCallbacks(drop)
+        main.removeCallbacks(promptDrop)
+        main.removeCallbacks(callPoll)
+        main.removeCallbacks(restoreLater)
+        main.removeCallbacks(proxyTimeout)
+        receiver?.let { registered -> runCatching { app?.unregisterReceiver(registered) } }
+        receiver = null
+        owner = null
+        address = null
+        log = {}
+        proxy = null
+        proxyRequested = false
+        waiting.clear()
+        unavailable = false
+        app = null
+        restoreLog = {}
+        restorePending = false
+        dropMissedProxy = false
+        deferredByCall = false
+        capped = false
+        lastPromptDrop = -DEBOUNCE_MILLIS
+        dropTimes.clear()
+        callPollRuns = 0
     }
 
     private fun withProxy(block: (BluetoothProfile?) -> Unit) {

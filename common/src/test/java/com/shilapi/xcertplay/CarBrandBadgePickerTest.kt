@@ -2,13 +2,17 @@
 package com.shilapi.xcertplay
 
 import android.app.AlertDialog
+import android.content.Context
 import android.os.Looper
 import android.widget.Button
 import android.widget.LinearLayout
 import com.shilapi.xcertplay.host.R
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 33], qualifiers = "en", manifest = Config.NONE)
@@ -104,20 +109,114 @@ class CarBrandBadgePickerTest {
         }
     }
 
+    @After fun resetBuild() {
+        ShadowBuild.setProduct("robolectric")
+        ShadowBuild.setDevice("robolectric")
+        ShadowBuild.setModel("robolectric")
+    }
+
+    @Test fun monjaroDefaultLabelFlowsThroughCarButtonResetAndBrandPicker() {
+        ShadowBuild.setProduct("kx11_high")
+        val activity = newHome()
+        activity.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()
+        AirPlayPersistence.clearCustomAirPlayIcon(activity)
+
+        // Fresh KX11 install shows "GEELY" and does not show the reset button.
+        val initialButtons = carButtons(activity)
+        val namePrefix = activity.getString(R.string.car_button_name)
+        assertTrue(initialButtons.any { it.text.toString() == "$namePrefix · GEELY" })
+        assertNull(resetButton(activity))
+
+        // Picking another badge while still on the default "GEELY" updates to that badge's name.
+        brandButton(activity).performClick()
+        var dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        dialog.listView.performItemClick(
+            null,
+            CarBrandBadge.YANGWANG.ordinal,
+            dialog.listView.adapter.getItemId(CarBrandBadge.YANGWANG.ordinal),
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            activity.getString(R.string.settings_car_brand_yangwang),
+            AirPlayPersistence.loadOemLabel(activity),
+        )
+
+        // Picking DEFAULT again sets the label back to "GEELY" via badgeName(DEFAULT).
+        brandButton(activity).performClick()
+        dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        dialog.listView.performItemClick(
+            null,
+            CarBrandBadge.DEFAULT.ordinal,
+            dialog.listView.adapter.getItemId(CarBrandBadge.DEFAULT.ordinal),
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(activity))
+
+        // A custom name shows the reset button, and reset restores "GEELY".
+        AirPlayPersistence.saveOemLabel(activity, "Monjaro")
+        val reset = resetButton(activity)
+        assertNotNull(reset)
+        reset!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(activity))
+        assertNull(resetButton(activity))
+
+        // A driver-typed name stays untouched when picking a badge on KX11.
+        AirPlayPersistence.saveOemLabel(activity, "My KX11")
+        brandButton(activity).performClick()
+        dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        dialog.listView.performItemClick(
+            null,
+            CarBrandBadge.DENZA.ordinal,
+            dialog.listView.adapter.getItemId(CarBrandBadge.DENZA.ordinal),
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("My KX11", AirPlayPersistence.loadOemLabel(activity))
+    }
+
+    @Test fun nonMonjaroCarButtonResetUsesBydDefault() {
+        val activity = newHome()
+        activity.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()
+        AirPlayPersistence.clearCustomAirPlayIcon(activity)
+
+        val namePrefix = activity.getString(R.string.car_button_name)
+        assertTrue(carButtons(activity).any { it.text.toString() == "$namePrefix · BYD" })
+        assertNull(resetButton(activity))
+
+        AirPlayPersistence.saveOemLabel(activity, "Custom")
+        val reset = resetButton(activity)
+        assertNotNull(reset)
+        reset!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("BYD", AirPlayPersistence.loadOemLabel(activity))
+        assertFalse(carButtons(activity).any { it.text.toString() == activity.getString(R.string.settings_car_brand_reset) })
+    }
+
     private fun newHome(): DiPlayActivity {
         val activity = Robolectric.buildActivity(DiPlayActivity::class.java).get()
         activity.setTheme(android.R.style.Theme_Material_NoActionBar)
         return activity
     }
 
-    private fun brandButton(activity: DiPlayActivity): Button {
+    private fun carButtons(activity: DiPlayActivity): List<Button> {
         val controls = LinearLayout(activity)
         DiPlayActivity::class.java.getDeclaredMethod("carButtonControls", LinearLayout::class.java)
             .apply { isAccessible = true }.invoke(activity, controls)
-        val title = activity.getString(R.string.settings_car_brand_title)
         return (0 until controls.childCount)
             .map { controls.getChildAt(it) }
             .filterIsInstance<Button>()
-            .single { it.text.startsWith(title) }
+    }
+
+    private fun brandButton(activity: DiPlayActivity): Button {
+        val title = activity.getString(R.string.settings_car_brand_title)
+        return carButtons(activity).single { it.text.startsWith(title) }
+    }
+
+    private fun resetButton(activity: DiPlayActivity): Button? {
+        val title = activity.getString(R.string.settings_car_brand_reset)
+        return carButtons(activity).firstOrNull { it.text.toString() == title }
     }
 }

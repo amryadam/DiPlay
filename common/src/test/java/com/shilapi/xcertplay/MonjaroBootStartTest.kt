@@ -1,14 +1,19 @@
 package com.shilapi.xcertplay
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Looper
 import android.os.UserManager
 import android.provider.Settings
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -17,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -31,13 +37,45 @@ class MonjaroBootStartTest {
         app.getSharedPreferences("diplay_startup_diagnostics", Context.MODE_PRIVATE).edit().clear().commit()
         app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()
         app.getSharedPreferences("diplay", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("diplay_car_music_link", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("diplay_car_call_link", Context.MODE_PRIVATE).edit().clear().commit()
         MonjaroBootStart.resetForTest(app)
     }
 
     @After
     fun tearDown() {
+        app.getSharedPreferences("diplay_car_music_link", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("diplay_car_call_link", Context.MODE_PRIVATE).edit().clear().commit()
+        shadowOf(Looper.getMainLooper()).idle()
         shadowOf(userManager).setUserUnlocked(true)
         MonjaroBootStart.resetForTest(app)
+    }
+
+    /** Public stand-in for hidden BluetoothA2dpSink so reflection reaches every member. */
+    class BootMusicSink : BluetoothProfile {
+        val up = mutableListOf<BluetoothDevice>()
+        val priorities = mutableMapOf<String, Int>()
+        val calls = mutableListOf<String>()
+
+        override fun getConnectedDevices(): List<BluetoothDevice> = up.toList()
+        override fun getDevicesMatchingConnectionStates(states: IntArray?): List<BluetoothDevice> = connectedDevices
+        override fun getConnectionState(device: BluetoothDevice?): Int =
+            if (device in up) BluetoothProfile.STATE_CONNECTED else BluetoothProfile.STATE_DISCONNECTED
+
+        fun getPriority(device: BluetoothDevice): Int = priorities[device.address] ?: -1
+        fun setPriority(device: BluetoothDevice, priority: Int): Boolean {
+            calls += "setPriority $priority"
+            priorities[device.address] = priority
+            return true
+        }
+        fun connect(device: BluetoothDevice): Boolean {
+            calls += "connect"
+            return priorities[device.address] != 0 && up.add(device)
+        }
+        fun disconnect(device: BluetoothDevice): Boolean {
+            calls += "disconnect"
+            return up.remove(device)
+        }
     }
 
     private fun trackingContext(onStart: (Intent) -> Unit): ContextWrapper = object : ContextWrapper(app) {
@@ -192,5 +230,46 @@ class MonjaroBootStartTest {
 
         DiPlayPreferences.saveConnectOnPhoneBluetooth(app, true)
         assertTrue(DiPlayPreferences.connectOnPhoneBluetooth(app, monjaro = false))
+    }
+
+    @Test
+    fun pendingMusicLinkRestoreNoteIsHandledAtBootOnMonjaroWithStartWithCarOffAndNotOnOtherCars() {
+        assertFalse(AirPlayPersistence.loadAutoStartOnBoot(app))
+        val phoneAddress = "44:A7:F4:3D:E9:17"
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        val phoneDevice = adapter.getRemoteDevice(phoneAddress)
+        val sink = BootMusicSink().apply { priorities[phoneAddress] = 0 }
+        shadowOf(adapter).setEnabled(true)
+        shadowOf(adapter).setBondedDevices(setOf(phoneDevice))
+        shadowOf(adapter).setProfileProxy(11, sink) // BluetoothProfile.A2DP_SINK
+
+        val musicPrefs = app.getSharedPreferences("diplay_car_music_link", Context.MODE_PRIVATE)
+        musicPrefs.edit()
+            .putString("held_address", phoneAddress)
+            .putInt("held_priority", 100)
+            .putString("dropped_address", phoneAddress)
+            .commit()
+
+        var launches = 0
+        val context = trackingContext { launches++ }
+
+        // Other head units leave the pending music-link restore note alone at boot.
+        MonjaroBootStart.launchAfterBoot(context, monjaro = false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(25))
+        assertEquals(0, launches)
+        assertTrue(sink.calls.isEmpty())
+        assertEquals(0, sink.priorities[phoneAddress])
+        assertEquals(phoneAddress, musicPrefs.getString("held_address", null))
+        assertEquals(phoneAddress, musicPrefs.getString("dropped_address", null))
+
+        // On the KX11, boot restores the car's music link even with "Start with the car" off.
+        MonjaroBootStart.launchAfterBoot(context, monjaro = true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(21))
+        assertEquals(0, launches)
+        assertEquals(listOf("setPriority 100", "connect"), sink.calls)
+        assertEquals(100, sink.priorities[phoneAddress])
+        assertEquals(listOf(phoneDevice), sink.up)
+        assertNull(musicPrefs.getString("held_address", null))
+        assertNull(musicPrefs.getString("dropped_address", null))
     }
 }

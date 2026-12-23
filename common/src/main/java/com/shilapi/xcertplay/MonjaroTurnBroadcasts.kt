@@ -148,6 +148,7 @@ internal object MonjaroTurnBroadcasts {
 
     private val workerLock = Any()
     private var workerThread: HandlerThread? = null
+    private var retiringThread: HandlerThread? = null
     private var worker: Handler? = null
     private val engine = Engine()
     private val arrowCache = HashMap<ArrowSpec, Bitmap>()
@@ -209,6 +210,7 @@ internal object MonjaroTurnBroadcasts {
             thread = workerThread
             worker = null
             workerThread = null
+            if (thread != null) retiringThread = thread
         }
         if (handler != null && thread != null) {
             handler.removeCallbacks(tickRunnable)
@@ -220,6 +222,30 @@ internal object MonjaroTurnBroadcasts {
         } else {
             arrowCache.clear()
         }
+    }
+
+    /** Waits for queued worker frames and any in-flight disconnect cleanup to finish. */
+    internal fun awaitIdleForTest(timeoutMs: Long = 5_000L): Boolean {
+        val handler: Handler?
+        val retiring: HandlerThread?
+        synchronized(workerLock) {
+            handler = worker
+            retiring = retiringThread
+        }
+        if (handler != null) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            if (handler.post { latch.countDown() }) {
+                if (!latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) return false
+            }
+        }
+        if (retiring != null) {
+            retiring.join(timeoutMs)
+            if (retiring.isAlive) return false
+            synchronized(workerLock) {
+                if (retiringThread === retiring) retiringThread = null
+            }
+        }
+        return true
     }
 
     private fun onIap2(messageId: Int, payload: ByteArray) {

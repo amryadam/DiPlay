@@ -1199,6 +1199,8 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         card.addView(homeButton(getString(R.string.choose_iphone), false) { choosePhone() }, matchButton(if (compact) CONTROL_GAP_DP else 16, if (compact) 46 else 56))
         disconnectButton = homeButton(getString(R.string.disconnect), false) {
             disconnectButton?.isEnabled = false
+            // Record the driver's intentional stop before tearing down so giving Bluetooth links back cannot reopen DiPlay.
+            com.shilapi.xcertplay.hud.PhoneWakeHold.driverEnded(this)
             CarPlayBackgroundSession.stop { runOnUiThread { refreshStatus() } }
         }.apply { visibility = View.GONE }
         card.addView(disconnectButton, matchButton(if (compact) CONTROL_GAP_DP else 16, if (compact) 46 else 56))
@@ -2496,13 +2498,13 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 AirPlayPersistence.saveCarMusicLinkDrop(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.settings_monjaro_car_call_link_drop),
-                getString(R.string.settings_monjaro_car_call_link_drop_description),
-                AirPlayPersistence.loadCarCallLinkDrop(this)) {
-                AirPlayPersistence.saveCarCallLinkDrop(this, it)
-                markReconnectNeeded()
-            }
             if (MonjaroHeadUnit.detected) {
+                toggle(card, getString(R.string.settings_monjaro_car_call_link_drop),
+                    getString(R.string.settings_monjaro_car_call_link_drop_description),
+                    AirPlayPersistence.loadCarCallLinkDrop(this)) {
+                    AirPlayPersistence.saveCarCallLinkDrop(this, it)
+                    markReconnectNeeded()
+                }
                 toggle(card, getString(R.string.settings_monjaro_call_mode),
                     getString(R.string.settings_monjaro_call_mode_description),
                     AirPlayPersistence.loadMonjaroCallMode(this)) {
@@ -6784,12 +6786,12 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             }
         }, settingsButtonLayout())
         if (custom != null || badge != CarBrandBadge.DEFAULT ||
-            name != AirPlayPersistence.DEFAULT_OEM_LABEL
+            name != AirPlayPersistence.defaultOemLabel()
         ) parent.addView(
             button(getString(R.string.settings_car_brand_reset), false) {
                 AirPlayPersistence.clearCustomAirPlayIcon(this)
                 AirPlayPersistence.saveCarBrand(this, CarBrandBadge.DEFAULT.key)
-                AirPlayPersistence.saveOemLabel(this, AirPlayPersistence.DEFAULT_OEM_LABEL)
+                AirPlayPersistence.saveOemLabel(this, AirPlayPersistence.defaultOemLabel())
                 refreshCarButton()
                 carButtonSaved()
             }, settingsButtonLayout())
@@ -6810,7 +6812,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 // The name is only replaced while it is still the default or a name a previous badge
                 // wrote. A name the user typed stays untouched.
                 val currentName = AirPlayPersistence.loadOemLabel(this)
-                if (currentName == AirPlayPersistence.DEFAULT_OEM_LABEL ||
+                if (currentName == AirPlayPersistence.defaultOemLabel() ||
                     CarBrandBadge.entries.filter { it != pending }.any { badgeName(it) == currentName }
                 ) {
                     AirPlayPersistence.saveOemLabel(this, badgeName(pending))
@@ -6826,9 +6828,9 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         dialog.show()
     }
 
-    // The default badge keeps the literal "BYD" label rather than its settings description.
+    // The default badge keeps the head unit's default OEM label ("GEELY" on KX11, "BYD" elsewhere) rather than its settings description.
     private fun badgeName(badge: CarBrandBadge): String =
-        if (badge == CarBrandBadge.DEFAULT) AirPlayPersistence.DEFAULT_OEM_LABEL
+        if (badge == CarBrandBadge.DEFAULT) AirPlayPersistence.defaultOemLabel()
         else getString(badge.labelRes)
 
     private fun carBrandAdapter(): ListAdapter = object : ArrayAdapter<CarBrandBadge>(

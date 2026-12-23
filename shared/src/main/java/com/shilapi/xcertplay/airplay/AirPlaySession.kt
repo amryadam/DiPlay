@@ -118,8 +118,6 @@ class AirPlaySession(
     private var clusterStreamSetups = 0
     @Volatile private var mainScreenToken: Any? = null
     @Volatile private var mainFrameRendered = false
-    @Volatile private var lastNightMode: Boolean? = null
-    @Volatile private var clusterThemeThread: Thread? = null
     // Activity 重建后仍可判断当前会话的中控主视频是否已经出帧。
     val hasRenderedMainFrame: Boolean get() = mainFrameRendered && !closed.get()
     @Volatile private var audioReceived = false
@@ -143,7 +141,6 @@ class AirPlaySession(
     private var eventSocket: Socket? = null
     private var eventCipher: ControlCipher? = null
     private var eventCseq = 0
-    private var pendingNightMode: Boolean? = null
     private val firstTouchSendLogged = AtomicBoolean(false)
     private val touchSendFailureLogged = AtomicBoolean(false)
     // Only the controller's single touch thread calls sendTouch.
@@ -152,6 +149,17 @@ class AirPlaySession(
     private var keepAliveSocket: DatagramSocket? = null
     private var keepAliveThread: Thread? = null
     private val eventWriteLock = Any()
+    private val nightMode = NightModeController(
+        lock = eventWriteLock,
+        delayMillis = CLUSTER_THEME_REFRESH_MILLIS,
+        isClosed = closed::get,
+        sendCommand = { night ->
+            sendCommandLocked(
+                linkedMapOf("type" to "setNightMode", "params" to linkedMapOf("nightMode" to night)),
+            )
+        },
+        log = { message -> debugLog(message) },
+    )
     private val eventThreads = CopyOnWriteArrayList<Thread>()
 
     val host: String = socket.inetAddress?.hostAddress ?: ""
@@ -202,8 +210,7 @@ class AirPlaySession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        clusterThemeThread?.interrupt()
-        clusterThemeThread = null
+        nightMode.close()
         videoControlStreamIds = emptySet()
         mainScreenToken = null
         clearClusterContent()
@@ -487,37 +494,9 @@ class AirPlaySession(
         }
     }
 
-    fun setNightMode(night: Boolean): Boolean = synchronized(eventWriteLock) {
-        lastNightMode = night
-        pendingNightMode = night
-        sendPendingNightModeLocked()
-    }
+    fun setNightMode(night: Boolean): Boolean = nightMode.setNightMode(night)
 
-    private fun refreshNightModeForCluster() {
-        val night = lastNightMode ?: return
-        debugLog("Cluster map: theme refresh, ${if (!night) "dark" else "light"} then ${if (night) "dark" else "light"}")
-        setNightMode(!night)
-        clusterThemeThread?.interrupt()
-        val thread = Thread({
-            try {
-                Thread.sleep(CLUSTER_THEME_REFRESH_MILLIS)
-                if (closed.get() || lastNightMode != !night) return@Thread
-                setNightMode(night)
-            } catch (_: InterruptedException) {
-            }
-        }, "airplay-cluster-theme").apply { isDaemon = true }
-        clusterThemeThread = thread
-        thread.start()
-    }
-
-    private fun sendPendingNightModeLocked(): Boolean {
-        val night = pendingNightMode ?: return true
-        val sent = sendCommandLocked(
-            linkedMapOf("type" to "setNightMode", "params" to linkedMapOf("nightMode" to night)),
-        )
-        if (sent) pendingNightMode = null
-        return sent
-    }
+    internal fun refreshNightModeForCluster() = nightMode.refreshForCluster()
 
     private fun sendHidReport(uid: Int, report: ByteArray): Boolean =
         sendCommand(
@@ -1106,7 +1085,7 @@ class AirPlaySession(
             )
             eventCipher = ControlCipher(readKey, writeKey)
             synchronized(eventWriteLock) {
-                sendPendingNightModeLocked()
+                nightMode.flushPendingLocked()
             }
             val videoDelivery = videoPlaybackAvailability.setEventReady(true)
             debugLog("airplay video event ready availability=$videoDelivery")

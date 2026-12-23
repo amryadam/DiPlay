@@ -1,20 +1,46 @@
 package com.shilapi.xcertplay
 
+import android.graphics.Bitmap
+import androidx.core.content.IntentCompat
 import com.shilapi.xcertplay.MonjaroTurnBroadcasts.AaManeuver
 import com.shilapi.xcertplay.MonjaroTurnBroadcasts.Action
 import com.shilapi.xcertplay.MonjaroTurnBroadcasts.ArrowSpec
+import com.shilapi.xcertplay.glance.CarPlayGlance
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.hud.BydHudRouteState
+import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class MonjaroTurnBroadcastsTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+
+    @After
+    fun tearDown() {
+        MonjaroTurnBroadcasts.release()
+        MonjaroTurnBroadcasts.awaitIdleForTest()
+        CarPlayGlance.setConnected(false)
+        ShadowBuild.setProduct("robolectric")
+        ShadowBuild.setDevice("robolectric")
+        ShadowBuild.setModel("robolectric")
+        shadowOf(app).clearBroadcastIntents()
+    }
 
     @Test
     fun maneuverToArrowMappingCoversTurnsRampsRoundaboutsAndDrivingSide() {
@@ -217,6 +243,116 @@ class MonjaroTurnBroadcastsTest {
         assertEquals("300 m", payload.nextText)
         assertEquals("2GIS Street · then Turn left", payload.nextStreet)
     }
+
+    @Test
+    fun broadcastsLiteralMConfigActionsAndExtrasAndUnregistersOnRelease() {
+        val previousLocale = Locale.getDefault()
+        val previousTimeZone = TimeZone.getDefault()
+        Locale.setDefault(Locale.ENGLISH)
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        ShadowBuild.setProduct("kx11_high")
+        shadowOf(app).clearBroadcastIntents()
+        try {
+            MonjaroTurnBroadcasts.attach(app)
+            assertNotNull(CarPlayGlance.routeFrameListener)
+
+            CarPlayGlance.setConnected(true)
+            val arrivalSeconds = 14L * 3600L + 25L * 60L // 14:25 UTC
+            val remainingSeconds = 15L * 60L // 15 min
+            CarPlayGlance.onFrame(Iap2Frame(0x5202, maneuver(index = 1, type = 2, road = "Main St")))
+            CarPlayGlance.onFrame(
+                Iap2Frame(
+                    0x5201,
+                    tlvs(
+                        tlv(0x01, 1),
+                        tlv(0x05, *u64Bytes(arrivalSeconds)),
+                        tlv(0x06, *u64Bytes(remainingSeconds)),
+                        tlv(0x07, *u32Bytes(3_500)),
+                        tlv(0x0a, *u32Bytes(250)),
+                        tlv(0x0d, 0, 1),
+                    ),
+                ),
+            )
+            assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+
+            // Assert literal action names and extra keys (not taken from constants).
+            val intents = shadowOf(app).broadcastIntents
+            val maneuverIntent = intents.lastOrNull { it.action == "com.yandex.MANEUVER" }
+            assertNotNull("Missing com.yandex.MANEUVER broadcast", maneuverIntent)
+            val bitmap = IntentCompat.getParcelableExtra(maneuverIntent!!, "maneuver_bitmap", Bitmap::class.java)
+            assertNotNull("maneuver_bitmap extra must be a Bitmap", bitmap)
+            assertTrue(bitmap!!.width > 0 && bitmap.height > 0)
+
+            val nextIntent = intents.lastOrNull { it.action == "com.yandex.NIXT" }
+            assertNotNull("Missing com.yandex.NIXT broadcast", nextIntent)
+            assertEquals("250 m", nextIntent!!.getStringExtra("next_text"))
+
+            val streetIntent = intents.lastOrNull { it.action == "com.yandex.NEXTSTREET" }
+            assertNotNull("Missing com.yandex.NEXTSTREET broadcast", streetIntent)
+            assertEquals("Main St", streetIntent!!.getStringExtra("next_street"))
+
+            val arrivalIntent = intents.lastOrNull { it.action == "com.yandex.ARRIVAL" }
+            assertNotNull("Missing com.yandex.ARRIVAL broadcast", arrivalIntent)
+            assertEquals("14:25", arrivalIntent!!.getStringExtra("Arrival_text"))
+
+            val distanceIntent = intents.lastOrNull { it.action == "com.yandex.DISTANCE" }
+            assertNotNull("Missing com.yandex.DISTANCE broadcast", distanceIntent)
+            assertEquals("3.5 km", distanceIntent!!.getStringExtra("Distance_text"))
+
+            val timeIntent = intents.lastOrNull { it.action == "com.yandex.TIME" }
+            assertNotNull("Missing com.yandex.TIME broadcast", timeIntent)
+            assertEquals("15 min", timeIntent!!.getStringExtra("Time_text"))
+
+            assertTrue(intents.any { it.action == "hud.NAVI_ALIVE" })
+
+            // Ending an active route on disconnect broadcasts hud.NAVI_END.
+            shadowOf(app).clearBroadcastIntents()
+            CarPlayGlance.setConnected(false)
+            assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.NAVI_END" })
+
+            // Releasing while a route is active broadcasts hud.NAVI_END and unregisters listeners.
+            CarPlayGlance.setConnected(true)
+            CarPlayGlance.onFrame(Iap2Frame(0x5202, maneuver(index = 1, type = 1, road = "Oak St")))
+            assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+            shadowOf(app).clearBroadcastIntents()
+
+            MonjaroTurnBroadcasts.release()
+            assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.NAVI_END" })
+            assertNull(CarPlayGlance.routeFrameListener)
+
+            // Nothing is sent after release, even if CarPlay reconnects and emits frames.
+            shadowOf(app).clearBroadcastIntents()
+            CarPlayGlance.setConnected(false)
+            CarPlayGlance.setConnected(true)
+            CarPlayGlance.onFrame(Iap2Frame(0x5202, maneuver(index = 1, type = 2, road = "After Release")))
+            CarPlayGlance.onFrame(Iap2Frame(0x5201, routeUpdate(state = 1, stepM = 100, currentIdx = 1)))
+            assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+            assertTrue(shadowOf(app).broadcastIntents.isEmpty())
+        } finally {
+            Locale.setDefault(previousLocale)
+            TimeZone.setDefault(previousTimeZone)
+        }
+    }
+
+    private fun u32Bytes(value: Int): IntArray = intArrayOf(
+        (value ushr 24) and 0xff,
+        (value ushr 16) and 0xff,
+        (value ushr 8) and 0xff,
+        value and 0xff,
+    )
+
+    private fun u64Bytes(value: Long): IntArray = intArrayOf(
+        ((value ushr 56) and 0xff).toInt(),
+        ((value ushr 48) and 0xff).toInt(),
+        ((value ushr 40) and 0xff).toInt(),
+        ((value ushr 32) and 0xff).toInt(),
+        ((value ushr 24) and 0xff).toInt(),
+        ((value ushr 16) and 0xff).toInt(),
+        ((value ushr 8) and 0xff).toInt(),
+        (value and 0xff).toInt(),
+    )
 
     private fun maneuver(index: Int, type: Int, road: String = "", desc: String = "", side: Int = 0): ByteArray {
         val parts = mutableListOf(
