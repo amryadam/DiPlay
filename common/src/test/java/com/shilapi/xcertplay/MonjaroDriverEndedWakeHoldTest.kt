@@ -2,11 +2,14 @@ package com.shilapi.xcertplay
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.Button
+import com.shilapi.xcertplay.glance.CarPlayGlance
 import com.shilapi.xcertplay.hud.PhoneWakeHold
+import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
@@ -25,7 +28,10 @@ import org.robolectric.android.util.concurrent.PausedExecutorService
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowBuild
+import org.robolectric.shadows.ShadowDisplayManager
 import org.robolectric.shadows.ShadowProcess
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -108,6 +114,56 @@ class MonjaroDriverEndedWakeHoldTest {
 
         assertTrue(PhoneWakeHold.holdsWake(app))
         assertTrue(ReflectionHelpers.getField<AtomicBoolean>(host, "shuttingDown").get())
+    }
+
+    @Test
+    fun exitSendsTheEndOfTheMapAndOfGuidanceBeforeItKillsTheProcess() {
+        ShadowBuild.setProduct("kx11_high")
+        val displays = mutableListOf<Int>()
+        try {
+            val host = newHost()
+            ShadowSettings.setCanDrawOverlays(true)
+            AirPlayPersistence.saveClusterMapEnabled(app, true)
+            repeat(2) { displays += ShadowDisplayManager.addDisplay("w1920dp-h720dp-mdpi") }
+            shadowOf(app.getSystemService(DisplayManager::class.java).getDisplay(2)).setName("HDMI")
+            MonjaroClusterMap.attach(app)
+            MonjaroTurnBroadcasts.attach(app)
+            CarPlayGlance.setConnected(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            app.sendBroadcast(Intent("hud.AAMAP_SHOW"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_SHOWN" })
+            // One maneuver frame: tag-length-value with index 1, a left turn, and the road's name.
+            val road = "Oak St".encodeToByteArray() + 0
+            CarPlayGlance.onFrame(Iap2Frame(0x5202, byteArrayOf(0, 6, 0, 1, 0, 1) + byteArrayOf(0, 5, 0, 3, 1) +
+                byteArrayOf(0, (4 + road.size).toByte(), 0, 4) + road))
+            assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.NAVI_ALIVE" })
+            shadowOf(app).clearBroadcastIntents()
+
+            invoke(host, "exitApplication")
+            // The teardown has its own thread and needs this one, the main thread, for the map's end.
+            val teardown = Thread { ReflectionHelpers.getField<PausedExecutorService>(host, "teardownExecutor").runAll() }
+            teardown.start()
+            val deadline = System.nanoTime() + 20_000_000_000L
+            while (!ShadowProcess.wasKilled(android.os.Process.myPid()) && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+
+            assertTrue(ShadowProcess.wasKilled(android.os.Process.myPid()))
+            // No idling and no waiting between the kill and this check.
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.NAVI_END" })
+            assertTrue(shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_END" })
+        } finally {
+            MonjaroTurnBroadcasts.releaseBeforeExit()
+            MonjaroClusterMap.release()
+            CarPlayGlance.setConnected(false)
+            displays.forEach(ShadowDisplayManager::removeDisplay)
+            ShadowSettings.setCanDrawOverlays(false)
+            AirPlayPersistence.saveClusterMapEnabled(app, false)
+            ShadowBuild.setProduct("robolectric")
+        }
     }
 
     @Test

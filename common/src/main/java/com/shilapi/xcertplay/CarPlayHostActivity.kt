@@ -1796,6 +1796,8 @@ open class CarPlayHostActivity : ComponentActivity() {
     private var clusterStreamOnDisplay = false
     // Whether the running session's cluster stream was configured for the Monjaro KX11 display 2.
     private var monjaroClusterStreamConfigured = false
+    // The waiting reconnect fetches the Monjaro cluster stream: the session running meanwhile does not replace it.
+    private var clusterStreamReconnectRequired = false
 
     // DiLink 3 creates its cluster display only after DiPlay first projects to the cluster, which can
     // finish after the session has already asked for the virtual fallback stream. On the Monjaro KX11,
@@ -1818,6 +1820,8 @@ open class CarPlayHostActivity : ComponentActivity() {
                     appendLog("Cluster map: Monjaro display $displayId appeared")
                     reconnectAfterLoss("Cluster display appeared; requesting its stream")
                 }
+                // Also when a retry for a loss was already waiting: that one must not be skipped either.
+                if (reconnectScheduled && !monjaroClusterStreamConfigured) clusterStreamReconnectRequired = true
                 return
             }
             val display = ClusterMapPresentation.findDisplay(this@CarPlayHostActivity, effectiveClusterTheme())
@@ -6111,6 +6115,10 @@ open class CarPlayHostActivity : ComponentActivity() {
         displayDiagnosticAttempt = DisplayDiagnosticSnapshot.currentAttempt(this)
         adbClusterConfigured = AdbClusterRouter.enabled(this) && snapshot.controller.configuredClusterSize() ==
             (DiLink4ClusterDisplay.STREAM_WIDTH to DiLink4ClusterDisplay.STREAM_HEIGHT)
+        monjaroClusterStreamConfigured = MonjaroHeadUnit.detected &&
+            snapshot.controller.configuredClusterSize()?.let { (width, height) ->
+                MonjaroClusterMap.isPanelStream(width, height)
+            } == true
         startedWithoutCarDetails = false
         controller = snapshot.controller
         updateClusterMapShown()
@@ -6837,7 +6845,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             // A wired attempt can report a failure and still go on: a second CarPlay mode request
             // failed while the iPhone was already switching, and the switch then completed (#873).
             // Leave it alone only if it is still running; a loss after its recovery still restarts.
-            if (controlRunningCount != controlRunsAtFailure && !lossSinceControlRunning) {
+            if (controlRunningCount != controlRunsAtFailure && !lossSinceControlRunning && !clusterStreamReconnectRequired) {
                 appendLog("Not reconnecting after $reason: the same attempt is running again")
                 return@Runnable
             }
@@ -6864,6 +6872,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         reconnectScheduled = false
         reconnectWaitsForBluetooth = false
         startupRetryButton?.visibility = View.GONE
+        clusterStreamReconnectRequired = false
         appendLog(reason)
         clearDisplayTransition()
         activeScreenStreamTypes.clear()
@@ -7224,6 +7233,8 @@ open class CarPlayHostActivity : ComponentActivity() {
             teardownExecutor.shutdown()
             mainHandler.post { completion() }
             if (terminateProcess) {
+                MonjaroClusterMap.releaseBeforeExit()
+                MonjaroTurnBroadcasts.releaseBeforeExit()
                 // The car's Bluetooth music and phone settings are given back 20 s after a session; this process ends now.
                 com.shilapi.xcertplay.hud.CarMusicLinkDrop.restoreBeforeExit(applicationContext)
                 com.shilapi.xcertplay.hud.CarCallLinkDrop.restoreBeforeExit(applicationContext)

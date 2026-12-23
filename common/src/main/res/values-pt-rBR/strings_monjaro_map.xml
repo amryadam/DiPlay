@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Mapa exibido em</string>
     <string name="settings_monjaro_cluster_map_target_driver">Tela do motorista</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Aplica-se na próxima conexão.</string>
     <string name="settings_monjaro_hide_cards">Ocultar cartões</string>
     <string name="settings_monjaro_hide_cards_description">Remove os cartões de conversão e viagem do mapa na tela do motorista. Aplicado na próxima conexão.</string>
     <string name="settings_monjaro_hud_map_width">Janela do HUD: largura</string>

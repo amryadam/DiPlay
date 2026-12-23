@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Map shown on</string>
     <string name="settings_monjaro_cluster_map_target_driver">Driver screen</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Applies on the next connection.</string>
     <string name="settings_monjaro_hide_cards">Hide cards</string>
     <string name="settings_monjaro_hide_cards_description">Leaves the turn and trip cards out of the driver-screen map. Applies on the next connection.</string>
     <string name="settings_monjaro_hud_map_width">HUD window: width</string>

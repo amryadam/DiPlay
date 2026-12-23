@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">地図の表示先</string>
     <string name="settings_monjaro_cluster_map_target_driver">運転席画面</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">次回の接続時に適用されます。</string>
     <string name="settings_monjaro_hide_cards">カードを隠す</string>
     <string name="settings_monjaro_hide_cards_description">運転席画面の地図から曲がり角と走行のカードを外します。次回の接続で反映されます。</string>
     <string name="settings_monjaro_hud_map_width">HUD ウィンドウ：幅</string>

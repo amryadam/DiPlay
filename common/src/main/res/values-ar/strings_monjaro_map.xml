@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">عرض الخريطة على</string>
     <string name="settings_monjaro_cluster_map_target_driver">شاشة السائق</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">يُطبَّق عند الاتصال التالي.</string>
     <string name="settings_monjaro_hide_cards">إخفاء البطاقات</string>
     <string name="settings_monjaro_hide_cards_description">يُخرج بطاقات المنعطف والرحلة من خريطة شاشة السائق. يُطبَّق عند الاتصال التالي.</string>
     <string name="settings_monjaro_hud_map_width">نافذة HUD: العرض</string>

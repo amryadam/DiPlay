@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Haritanın gösterildiği yer</string>
     <string name="settings_monjaro_cluster_map_target_driver">Sürücü ekranı</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Bir sonraki bağlantıda uygulanır.</string>
     <string name="settings_monjaro_hide_cards">Kartları gizle</string>
     <string name="settings_monjaro_hide_cards_description">Dönüş ve yolculuk kartlarını sürücü ekranı haritasından çıkarır. Sonraki bağlantıda uygulanır.</string>
     <string name="settings_monjaro_hud_map_width">HUD penceresi: genişlik</string>

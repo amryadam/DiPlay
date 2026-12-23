@@ -113,6 +113,85 @@ class MonjaroTurnBroadcastsTest {
         )
     }
 
+    /** G3.2 rule: the text counts only within max(60 m, a quarter of the metres) of the metres. */
+    @Test
+    fun aDisplayDistanceThatDisagreesWithTheMetresIsReplacedByThem() {
+        fun shown(meters: Long, text: String, unit: Int) =
+            MonjaroTurnBroadcasts.formatDisplayDistance(meters, text, unit, Locale.ENGLISH)
+        // Quarter of the metres: 1000 m +/- 250 m.
+        assertEquals("1.25 km", shown(1_000, "1.25", 0))
+        assertEquals("1 km", shown(1_000, "1", 0))
+        assertEquals("1.0 km", shown(1_000, "1.26", 0))
+        assertEquals("1.0 km", shown(1_000, "0.74", 0))
+        // Never less than 60 m.
+        assertEquals("160 m", shown(100, "160", 2))
+        assertEquals("100 m", shown(100, "161", 2))
+        // Every unit is converted: 1 mi, 300 yd and 500 ft are 1609, 274 and 152 m.
+        assertEquals("1 mi", shown(1_609, "1", 1))
+        assertEquals("1.0 km", shown(1_000, "1", 1))
+        assertEquals("300 yd", shown(274, "300", 3))
+        assertEquals("1.0 km", shown(1_000, "300", 3))
+        assertEquals("1.0 km", shown(1_000, "500", 4))
+        // A comma is a decimal point; without metres there is nothing to compare; no number falls back.
+        assertEquals("2,4 km", shown(2_400, "2,4", 0))
+        assertEquals("7 km", shown(-1, "7", 0))
+        assertEquals("1.0 km", shown(1_000, "NaN", 0))
+        assertEquals("1.0 km", shown(1_000, "soon", 0))
+    }
+
+    private fun startGuidance() {
+        ShadowBuild.setProduct("kx11_high")
+        MonjaroTurnBroadcasts.attach(app)
+        CarPlayGlance.setConnected(true)
+        CarPlayGlance.onFrame(Iap2Frame(0x5202, maneuver(index = 1, type = 1, road = "Oak St")))
+        assertTrue(MonjaroTurnBroadcasts.awaitIdleForTest())
+        shadowOf(app).clearBroadcastIntents()
+    }
+
+    private fun naviEnds() = shadowOf(app).broadcastIntents.count { it.action == "hud.NAVI_END" }
+
+    @Test
+    fun releaseBeforeExitHasSentTheEndWhenItReturns() {
+        repeat(20) {
+            startGuidance()
+            MonjaroTurnBroadcasts.releaseBeforeExit(5_000)
+            // No waiting here: the process would be gone.
+            assertEquals(1, naviEnds())
+            CarPlayGlance.setConnected(false)
+        }
+    }
+
+    @Test
+    fun releaseBeforeExitStillWaitsWhenTheSessionsEndReleasedFirst() {
+        startGuidance()
+        val hold = java.util.concurrent.CountDownLatch(1)
+        val worker = MonjaroTurnBroadcasts::class.java.getDeclaredField("worker")
+            .apply { isAccessible = true }.get(MonjaroTurnBroadcasts) as android.os.Handler
+        worker.post { hold.await() }
+        MonjaroTurnBroadcasts.release()
+
+        // A stuck worker cannot hold the exit back for longer than the limit.
+        MonjaroTurnBroadcasts.releaseBeforeExit(50)
+        assertEquals(0, naviEnds())
+
+        hold.countDown()
+        MonjaroTurnBroadcasts.releaseBeforeExit(5_000)
+        assertEquals(1, naviEnds())
+    }
+
+    @Test
+    fun aRecentsSwipeHasSentTheEndBeforeTheCarKillsDiPlay() {
+        startGuidance()
+        val service = org.robolectric.Robolectric.buildService(DiPlaySessionService::class.java).create()
+        try {
+            service.get().onTaskRemoved(android.content.Intent())
+            assertEquals(1, naviEnds())
+        } finally {
+            service.destroy()
+            com.shilapi.xcertplay.hud.PhoneWakeHold.sessionStarted(app)
+        }
+    }
+
     @Test
     fun resendFiresEveryThreeSecondsWhileActive() {
         var now = 1_000L

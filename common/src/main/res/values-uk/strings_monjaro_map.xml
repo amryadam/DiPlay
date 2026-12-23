@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Карта показується на</string>
     <string name="settings_monjaro_cluster_map_target_driver">Екран водія</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Застосується під час наступного підключення.</string>
     <string name="settings_monjaro_hide_cards">Сховати картки</string>
     <string name="settings_monjaro_hide_cards_description">Прибирає картки повороту та поїздки з карти на екрані водія. Застосовується під час наступного підключення.</string>
     <string name="settings_monjaro_hud_map_width">Вікно HUD: ширина</string>

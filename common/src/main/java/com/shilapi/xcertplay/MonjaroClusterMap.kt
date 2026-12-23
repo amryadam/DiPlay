@@ -34,6 +34,9 @@ import com.shilapi.xcertplay.glance.CarPlayGlance
 import com.shilapi.xcertplay.hud.BydNavigationOutputs
 import com.shilapi.xcertplay.hud.ClusterTurnGuidance
 import com.shilapi.xcertplay.network.MonjaroHeadUnit
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * CarPlay's dashboard/HUD map (stream 111) as a `TYPE_APPLICATION_OVERLAY` window on display 2
@@ -73,6 +76,7 @@ internal object MonjaroClusterMap {
     private const val FISSION_BG = "fission_bg"
     private const val MIRROR_KEY = "mplus"
     private const val SURFACE_RELEASE_DELAY_MS = 1_000L
+    private const val EXIT_END_TIMEOUT_MILLIS = 1_000L
 
     private const val FLAGS_VISIBLE =
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
@@ -295,6 +299,10 @@ internal object MonjaroClusterMap {
         return config
     }
 
+    /** Whether a session's cluster stream has the driver screen's shape, at any map scale, not the 16:9 fallback's. */
+    internal fun isPanelStream(width: Int, height: Int): Boolean =
+        height > 0 && abs(width.toFloat() / height - STREAM_ASPECT) < 0.05f
+
     fun attach(context: Context) {
         if (!MonjaroHeadUnit.detected) return
         val appCtx = context.applicationContext ?: context
@@ -326,6 +334,21 @@ internal object MonjaroClusterMap {
                     app = null
                 }
             }
+        }
+    }
+
+    /**
+     * [release], then waits up to [timeoutMillis] until the main thread has closed the window and told MConfig+
+     * that the map ended: for callers whose process is about to be killed. On the main thread that is immediate.
+     */
+    fun releaseBeforeExit(timeoutMillis: Long = EXIT_END_TIMEOUT_MILLIS) {
+        release()
+        if (!MonjaroHeadUnit.detected || Looper.myLooper() == Looper.getMainLooper()) return
+        val done = CountDownLatch(1)
+        // Behind the teardown that release() or the session's end posted.
+        main.post { done.countDown() }
+        if (!done.await(timeoutMillis, TimeUnit.MILLISECONDS)) {
+            Log.w(TAG, "map end not sent within ${timeoutMillis}ms")
         }
     }
 

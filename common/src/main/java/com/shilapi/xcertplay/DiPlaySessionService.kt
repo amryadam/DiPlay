@@ -61,8 +61,8 @@ class DiPlaySessionService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // BYD's recents force-stops the package ~10 ms after removing the task: end guidance first.
         com.shilapi.xcertplay.hud.BydNavigationOutputs.endNow()
-        MonjaroClusterMap.release()
-        MonjaroTurnBroadcasts.release()
+        MonjaroClusterMap.releaseBeforeExit()
+        MonjaroTurnBroadcasts.releaseBeforeExit()
         // Record the driver's exit before giving the Bluetooth links back so a resulting ACL_CONNECTED
         // cannot reopen DiPlay right away.
         com.shilapi.xcertplay.hud.PhoneWakeHold.driverEnded(this)

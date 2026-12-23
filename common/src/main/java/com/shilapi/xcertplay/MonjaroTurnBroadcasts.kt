@@ -21,6 +21,7 @@ import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -58,6 +59,7 @@ internal object MonjaroTurnBroadcasts {
     const val SILENCE_MS = 30_000L
     private const val TICK_MS = 1_000L
     private const val ARROW_BITMAP_SIZE = 128
+    private const val EXIT_END_TIMEOUT_MILLIS = 500L
 
     /** Mapped Android Auto maneuver code and roundabout exit number (0 when not a numbered exit). */
     internal data class AaManeuver(val code: Int, val roundaboutExit: Int = 0)
@@ -222,6 +224,19 @@ internal object MonjaroTurnBroadcasts {
         } else {
             arrowCache.clear()
         }
+    }
+
+    /**
+     * [release], then waits up to [timeoutMillis] for the end of guidance to be broadcast: for callers whose
+     * process is about to be killed. The worker needs no main thread, so waiting there cannot deadlock.
+     */
+    fun releaseBeforeExit(timeoutMillis: Long = EXIT_END_TIMEOUT_MILLIS) {
+        release()
+        // Also when the session's end released it already: its worker may still be on the way out.
+        val retiring = synchronized(workerLock) { retiringThread } ?: return
+        if (retiring === Thread.currentThread()) return
+        retiring.join(timeoutMillis)
+        if (retiring.isAlive) Log.w(TAG, "end of guidance not sent within ${timeoutMillis}ms")
     }
 
     /** Waits for queued worker frames and any in-flight disconnect cleanup to finish. */
@@ -449,7 +464,8 @@ internal object MonjaroTurnBroadcasts {
         locale: Locale = Locale.getDefault(),
     ): String {
         if (displayString.isNotEmpty() && unit in 0..4) {
-            if (displayString.replace(',', '.').toDoubleOrNull() != null) {
+            val shown = displayString.replace(',', '.').toDoubleOrNull()
+            if (shown != null && matchesMeters(shown, unit, meters)) {
                 val unitText = when (unit) {
                     0 -> kmLabel(locale)
                     1 -> localized(locale, "mi", "ميل", "ми")
@@ -461,6 +477,22 @@ internal object MonjaroTurnBroadcasts {
             }
         }
         return if (meters >= 0) formatDistance(meters, locale) else ""
+    }
+
+    /**
+     * The iPhone's display text can lag behind the metres it sends. As G3.2 does, trust the text only within
+     * 60 m or a quarter of the metres, whichever is more; without metres there is nothing to compare.
+     */
+    private fun matchesMeters(shown: Double, unit: Int, meters: Long): Boolean {
+        if (meters < 0) return true
+        val metersPerUnit = when (unit) {
+            0 -> 1000.0
+            1 -> 1609.344
+            2 -> 1.0
+            3 -> 0.9144
+            else -> 0.3048
+        }
+        return abs(shown * metersPerUnit - meters) <= maxOf(60.0, meters * 0.25)
     }
 
     internal fun formatDistance(meters: Long, locale: Locale = Locale.getDefault()): String {

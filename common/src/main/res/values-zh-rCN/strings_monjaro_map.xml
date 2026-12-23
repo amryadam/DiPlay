@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">地图显示在</string>
     <string name="settings_monjaro_cluster_map_target_driver">驾驶员屏幕</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">下次连接时生效。</string>
     <string name="settings_monjaro_hide_cards">隐藏卡片</string>
     <string name="settings_monjaro_hide_cards_description">从驾驶员屏幕地图中去掉转弯和行程卡片。下次连接时生效。</string>
     <string name="settings_monjaro_hud_map_width">HUD 窗口：宽度</string>

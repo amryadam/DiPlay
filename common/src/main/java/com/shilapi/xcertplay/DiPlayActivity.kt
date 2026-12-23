@@ -578,6 +578,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             markReconnectNeeded()
             render()
         }
+        card.addView(choiceNote(getString(R.string.settings_monjaro_cluster_map_target_note)))
         if (!MonjaroClusterMap.hudTarget(this)) return
         fun saveHud(key: String, value: Int) {
             MonjaroClusterMapSettings.saveHudValue(this, key, value)
@@ -2659,26 +2660,11 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 GeelyClusterDisplay.supported() && GeelyClusterDisplay.matches(clusterDisplay, clusterSize.x, clusterSize.y))
             val monjaroCluster = clusterDisplay == null && !adbCluster && MonjaroClusterMap.active(this)
             val clusterMapEnabled = AirPlayPersistence.loadClusterMapEnabled(this)
-            reconnectingToggle(card, getString(R.string.carplay_map_on_instrument_cluster_experimental),
+            clusterMapToggle(card,
                 if (clusterDisplay != null || adbCluster || monjaroCluster) getString(R.string.shows_the_iphone_s_cluster_map_on_the_instrument_cluster_c)
                 else getString(R.string.shows_the_iphone_s_cluster_map_virtual_stream_description),
-                clusterMapEnabled) {
-                if (it && monjaroCluster && !Settings.canDrawOverlays(this)) {
-                    clusterMapAwaitsOverlay = true
-                    openOverlayPermission()
-                } else {
-                    AirPlayPersistence.saveClusterMapEnabled(this, it)
-                    if (monjaroCluster) MonjaroClusterMapSettings.markUserClusterMapChoice(this)
-                }
-                render()
-            }
+                clusterMapEnabled, monjaroCluster)
             if (clusterMapEnabled) {
-                if (monjaroCluster && !Settings.canDrawOverlays(this)) {
-                    card.addView(button(getString(R.string.settings_monjaro_cluster_map_overlay_grant), true) {
-                        openOverlayPermission()
-                    }, settingsButtonLayout())
-                    card.addView(label(getString(R.string.settings_monjaro_cluster_map_overlay_hint), 14, WARNING))
-                }
                 val physicalCluster = clusterDisplay != null || adbCluster || diLink3
                 val player = com.shilapi.xcertplay.airplay.ClusterPlayerSettings.selected(this)
                 if (physicalCluster || player) {
@@ -4260,19 +4246,9 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 SetupGuide.Feature.LOCATION -> toggle(card, getString(R.string.report_location_to_iphone),
                     getString(R.string.sends_precise_android_location_as_carplay_gps_data_when_th),
                     AirPlayPersistence.loadLocationReportingEnabled(this), save = ::onLocationReportingChanged)
-                SetupGuide.Feature.CLUSTER_MAP -> reconnectingToggle(card,
-                    getString(R.string.carplay_map_on_instrument_cluster_experimental),
+                SetupGuide.Feature.CLUSTER_MAP -> clusterMapToggle(card,
                     getString(R.string.shows_the_iphone_s_cluster_map_on_the_instrument_cluster_c),
-                    AirPlayPersistence.loadClusterMapEnabled(this)) {
-                    if (it && MonjaroClusterMap.active(this) && !Settings.canDrawOverlays(this)) {
-                        clusterMapAwaitsOverlay = true
-                        openOverlayPermission()
-                    } else {
-                        AirPlayPersistence.saveClusterMapEnabled(this, it)
-                        if (MonjaroClusterMap.active(this)) MonjaroClusterMapSettings.markUserClusterMapChoice(this)
-                    }
-                    render()
-                }
+                    AirPlayPersistence.loadClusterMapEnabled(this), MonjaroClusterMap.active(this))
                 SetupGuide.Feature.DILINK4_ADB_CLUSTER -> if (AdbClusterRouter.bydHeadUnit(this)) reconnectingToggle(card,
                     getString(R.string.adb_cluster_activity_mode), getString(R.string.adb_cluster_activity_description),
                     AirPlayPersistence.loadAdbClusterEnabled(this)) {
@@ -7741,6 +7717,35 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                     .setOnCancelListener { render() }
                     .show()
             }
+        }
+    }
+
+    /**
+     * The instrument-cluster map switch, in settings and in the setup guide. The KX11 draws the map over other
+     * apps: until Android allows that there is nothing to apply, so the switch asks for the permission and
+     * leaves a running session alone. [onResume] turns the map on once the permission is there.
+     */
+    private fun clusterMapToggle(parent: LinearLayout, description: String, value: Boolean, monjaroCluster: Boolean) {
+        val title = getString(R.string.carplay_map_on_instrument_cluster_experimental)
+        if (monjaroCluster && !Settings.canDrawOverlays(this)) {
+            fun ask() {
+                clusterMapAwaitsOverlay = true
+                openOverlayPermission()
+            }
+            toggle(parent, title, description, value) { selected ->
+                if (selected) ask()
+                render()
+            }
+            parent.addView(button(getString(R.string.settings_monjaro_cluster_map_overlay_grant), true) { ask() }.apply {
+                setPadding(paddingLeft, dp(NOTE_ATTACH_GAP_DP), paddingRight, dp(NOTE_ATTACH_GAP_DP))
+            }, settingsButtonLayout(bottomMarginDp = NOTE_ATTACH_GAP_DP))
+            parent.addView(label(getString(R.string.settings_monjaro_cluster_map_overlay_hint), 14, WARNING))
+            return
+        }
+        reconnectingToggle(parent, title, description, value) { selected ->
+            AirPlayPersistence.saveClusterMapEnabled(this, selected)
+            if (monjaroCluster) MonjaroClusterMapSettings.markUserClusterMapChoice(this)
+            render()
         }
     }
 

@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Mapa mostrado en</string>
     <string name="settings_monjaro_cluster_map_target_driver">Pantalla del conductor</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Se aplica en la próxima conexión.</string>
     <string name="settings_monjaro_hide_cards">Ocultar tarjetas</string>
     <string name="settings_monjaro_hide_cards_description">Deja las tarjetas de giro y viaje fuera del mapa de la pantalla del conductor. Se aplica en la próxima conexión.</string>
     <string name="settings_monjaro_hud_map_width">Ventana HUD: ancho</string>

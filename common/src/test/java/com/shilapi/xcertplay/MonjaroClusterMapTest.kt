@@ -466,4 +466,61 @@ class MonjaroClusterMapTest {
             CarPlayMediaKeys.detach(controller)
         }
     }
+
+    @Test
+    fun releaseBeforeExitWaitsForTheMainThreadToSendTheMapEndAndGivesUpInTime() {
+        ShadowBuild.setProduct("kx11_high")
+        ShadowSettings.setCanDrawOverlays(true)
+        AirPlayPersistence.saveClusterMapEnabled(app, true)
+        assertEquals(1, addDisplay("Secondary"))
+        assertEquals(2, addDisplay("HDMI"))
+        fun showMap() {
+            MonjaroClusterMap.attach(app)
+            CarPlayGlance.setConnected(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            app.sendBroadcast(Intent("hud.AAMAP_SHOW"))
+            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(app).clearBroadcastIntents()
+        }
+        fun ended() = shadowOf(app).broadcastIntents.any { it.action == "hud.AAMAP_END" }
+
+        // The teardown thread that then kills the process.
+        showMap()
+        val endedAtReturn = java.util.concurrent.atomic.AtomicBoolean(false)
+        val exit = Thread {
+            MonjaroClusterMap.releaseBeforeExit(10_000)
+            endedAtReturn.set(ended())
+        }.apply { start() }
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (exit.isAlive && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertFalse(exit.isAlive)
+        assertTrue(endedAtReturn.get())
+
+        // A main thread that never gets to it does not keep the process alive.
+        CarPlayGlance.setConnected(false)
+        showMap()
+        val stuck = Thread { MonjaroClusterMap.releaseBeforeExit(50) }.apply { start() }
+        stuck.join(10_000)
+        assertFalse(stuck.isAlive)
+        assertFalse(ended())
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // On the main thread itself (a recents swipe) it must not wait for itself.
+        CarPlayGlance.setConnected(false)
+        showMap()
+        MonjaroClusterMap.releaseBeforeExit(10_000)
+        assertTrue(ended())
+    }
+
+    @Test
+    fun onlyAStreamOfThePanelsShapeCountsAsThePanelStream() {
+        for (percent in listOf(50, 75, 100, 125, 150)) {
+            assertTrue(MonjaroClusterMap.isPanelStream(1920 * percent / 100 / 2 * 2, 720 * percent / 100 / 2 * 2))
+        }
+        assertFalse(MonjaroClusterMap.isPanelStream(1280, 720))
+        assertFalse(MonjaroClusterMap.isPanelStream(0, 0))
+    }
 }

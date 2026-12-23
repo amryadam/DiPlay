@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Hiển thị bản đồ trên</string>
     <string name="settings_monjaro_cluster_map_target_driver">Màn hình người lái</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Áp dụng ở lần kết nối tiếp theo.</string>
     <string name="settings_monjaro_hide_cards">Ẩn thẻ thông tin</string>
     <string name="settings_monjaro_hide_cards_description">Bỏ thẻ rẽ và hành trình khỏi bản đồ trên màn hình người lái. Áp dụng ở lần kết nối tiếp theo.</string>
     <string name="settings_monjaro_hud_map_width">Cửa sổ HUD: chiều rộng</string>

@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">Mappa mostrata su</string>
     <string name="settings_monjaro_cluster_map_target_driver">Schermo del conducente</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Si applica alla prossima connessione.</string>
     <string name="settings_monjaro_hide_cards">Nascondi le schede</string>
     <string name="settings_monjaro_hide_cards_description">Esclude le schede di svolta e viaggio dalla mappa dello schermo del conducente. Si applica alla connessione successiva.</string>
     <string name="settings_monjaro_hud_map_width">Finestra HUD: larghezza</string>

@@ -5,6 +5,7 @@
     <string name="settings_monjaro_cluster_map_target">지도 표시 위치</string>
     <string name="settings_monjaro_cluster_map_target_driver">운전석 화면</string>
     <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">다음 연결부터 적용됩니다.</string>
     <string name="settings_monjaro_hide_cards">카드 숨기기</string>
     <string name="settings_monjaro_hide_cards_description">운전석 화면 지도에서 회전 및 주행 카드를 제외합니다. 다음 연결부터 적용됩니다.</string>
     <string name="settings_monjaro_hud_map_width">HUD 창: 너비</string>

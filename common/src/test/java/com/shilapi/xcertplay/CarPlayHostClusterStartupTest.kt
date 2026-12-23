@@ -12,6 +12,7 @@ import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.media.CarPlayNowPlaying
 import com.shilapi.xcertplay.orchestration.CarPlayController
+import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -25,6 +26,7 @@ import org.mockito.Mockito.*
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.util.concurrent.PausedExecutorService
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowBuild
@@ -521,6 +523,78 @@ class CarPlayHostClusterStartupTest {
         assertFalse(get("reconnectScheduled") as Boolean)
         assertEquals(0, get("reconnectAttempts"))
     }
+
+    /** The display appears while the session is still connecting; it then runs before the reconnect's delay ends. */
+    @Test fun aSessionThatStartsRunningDoesNotCancelTheReconnectForTheMonjaroDisplay() {
+        monjaroSessionWithoutItsStream()
+        displayAdded(2)
+        assertTrue(get("reconnectScheduled") as Boolean)
+        report(CarPlayStatus.RunningWireless)
+        passReconnectDelay()
+        assertEquals(1, get("restartGeneration"))
+        assertFalse(get("clusterStreamReconnectRequired") as Boolean)
+    }
+
+    @Test fun aRetryAlreadyWaitingForALossIsKeptOnceTheMonjaroDisplayAppears() {
+        monjaroSessionWithoutItsStream()
+        activity.javaClass.declaredMethods.single { it.name == "reconnectAfterLoss" }.apply { isAccessible = true }
+            .invoke(activity, "Test loss", null, "Test loss", null)
+        displayAdded(2)
+        report(CarPlayStatus.RunningWireless)
+        passReconnectDelay()
+        assertEquals(1, get("restartGeneration"))
+    }
+
+    // #873: every other reconnect keeps leaving a recovered attempt alone.
+    @Test fun aRecoveredAttemptStillCancelsAnOrdinaryRetryOnTheMonjaro() {
+        monjaroSessionWithoutItsStream()
+        activity.javaClass.declaredMethods.single { it.name == "reconnectAfterLoss" }.apply { isAccessible = true }
+            .invoke(activity, "Test loss", null, "Test loss", null)
+        report(CarPlayStatus.RunningWireless)
+        passReconnectDelay()
+        assertEquals(0, get("restartGeneration"))
+    }
+
+    @Test fun aRecreatedScreenKnowsWhetherTheAdoptedSessionHasTheMonjaroStream() {
+        monjaroSessionWithoutItsStream()
+        set("smoothVideo", false)
+        for ((size, right) in listOf((1920 to 720) to true, (1440 to 540) to true, (1280 to 720) to false, null to false)) {
+            `when`(controller.configuredClusterSize()).thenReturn(size)
+            set("controller", null)
+            set("monjaroClusterStreamConfigured", !right)
+            assertEquals(true, invoke("adoptBackgroundSession"))
+            assertEquals("$size", right, get("monjaroClusterStreamConfigured"))
+        }
+        // The display's own event on a session that has its stream must not reconnect it.
+        `when`(controller.configuredClusterSize()).thenReturn(1920 to 720)
+        set("controller", null)
+        assertEquals(true, invoke("adoptBackgroundSession"))
+        displayAdded(2)
+        assertFalse(get("reconnectScheduled") as Boolean)
+    }
+
+    private fun monjaroSessionWithoutItsStream() {
+        ShadowBuild.setProduct("kx11_high")
+        ShadowSettings.setCanDrawOverlays(true)
+        assertEquals(1280, (invoke("clusterDisplayConfig") as AirPlayDisplayConfig).widthPixels)
+        assertEquals(1, addPlainDisplay("Secondary"))
+        assertEquals(2, addPlainDisplay("HDMI"))
+        val size = Class.forName("com.shilapi.xcertplay.CarPlayHostActivity\$DisplaySize")
+        set("activeDisplaySize", size.getDeclaredConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .apply { isAccessible = true }.newInstance(800, 480))
+        // The restart itself is another test's matter: its teardown never runs here.
+        (get("teardownExecutor") as ExecutorService).shutdownNow()
+        set("teardownExecutor", PausedExecutorService())
+    }
+
+    private fun report(status: CarPlayStatus) {
+        @Suppress("UNCHECKED_CAST")
+        (activity.javaClass.getDeclaredMethod("createStatusReporter", Int::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(activity, 0) as (CarPlayStatus) -> Unit)(status)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun passReconnectDelay() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
 
     @Test fun display2OnNonMonjaroCarDoesNotTriggerMonjaroReconnect() {
         val virtual = invoke("clusterDisplayConfig") as AirPlayDisplayConfig
