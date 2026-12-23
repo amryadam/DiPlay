@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Gesti di scorrimento · dita</string>
     <string name="settings_monjaro_gesture_slot_down">Scorri verso il basso</string>
     <string name="settings_monjaro_gesture_slot_up">Scorri verso l\'alto</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Scorri dal bordo sinistro</string>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Gestos de deslizamiento · dedos</string>
     <string name="settings_monjaro_gesture_slot_down">Deslizar hacia abajo</string>
     <string name="settings_monjaro_gesture_slot_up">Deslizar hacia arriba</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Deslizar desde el borde izquierdo</string>

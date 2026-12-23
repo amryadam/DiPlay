@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Kaydırma hareketleri · parmak sayısı</string>
     <string name="settings_monjaro_gesture_slot_down">Aşağı kaydır</string>
     <string name="settings_monjaro_gesture_slot_up">Yukarı kaydır</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Sol kenardan kaydır</string>

@@ -177,6 +177,25 @@ class CarBrandBadgePickerTest {
         assertEquals("My KX11", AirPlayPersistence.loadOemLabel(activity))
     }
 
+    @Test fun theDefaultBadgeIsGeelyOnTheMonjaroAndBydElsewhere() {
+        val activity = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
+        activity.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()
+        AirPlayPersistence.clearCustomAirPlayIcon(activity)
+        fun raw(id: Int) = activity.resources.openRawResource(id).use { it.readBytes() }
+        fun sent() = (CarPlayHostActivity::class.java.getDeclaredMethod("loadAirPlayIcon")
+            .apply { isAccessible = true }.invoke(activity) as com.shilapi.xcertplay.airplay.AirPlayIcon)
+
+        assertArrayEquals(raw(R.raw.ic_car_home), sent().data)
+        assertEquals("Default (BYD)", activity.getString(CarBrandBadge.DEFAULT.labelRes))
+
+        ShadowBuild.setProduct("kx11_high")
+        // Sent as packaged: already the square CarPlay needs, no larger than the iPhone takes.
+        assertArrayEquals(raw(R.raw.ic_car_geely), sent().data)
+        assertEquals("Default (Geely)", activity.getString(CarBrandBadge.DEFAULT.labelRes))
+        assertEquals(R.raw.ic_car_denza, CarBrandBadge.DENZA.iconRawRes)
+        assertTrue(brandButton(newHome()).text.endsWith("Default (Geely)"))
+    }
+
     @Test fun nonMonjaroCarButtonResetUsesBydDefault() {
         val activity = newHome()
         activity.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE).edit().clear().commit()

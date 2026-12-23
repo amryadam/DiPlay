@@ -837,6 +837,7 @@
     <string name="settings_car_brand_title">Logo del marchio</string>
     <string name="settings_car_brand_summary">Scegli il logo della serie BYD che CarPlay mostra nell’elenco app. Il nome viene aggiornato solo se resta quello predefinito o il nome di un logo. La scelta di un logo sostituisce l’immagine personalizzata.</string>
     <string name="settings_car_brand_default">Predefinito (BYD)</string>
+    <string name="settings_car_brand_default_geely">Predefinito (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

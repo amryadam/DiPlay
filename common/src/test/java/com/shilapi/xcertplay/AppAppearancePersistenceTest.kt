@@ -31,4 +31,15 @@ class AppAppearancePersistenceTest {
             assertEquals(60, AirPlayPersistence.loadFps(context))
         }
     }
+
+    @Test fun theMonjaroFollowsTheCarUntilTheDriverChooses() {
+        org.robolectric.shadows.ShadowBuild.setProduct("kx11_high")
+        try {
+            assertEquals(AppAppearance.AUTO, AirPlayPersistence.loadAppAppearance(context))
+            AirPlayPersistence.saveAppAppearance(context, AppAppearance.DARK)
+            assertEquals(AppAppearance.DARK, AirPlayPersistence.loadAppAppearance(context))
+        } finally {
+            org.robolectric.shadows.ShadowBuild.setProduct("robolectric")
+        }
+    }
 }

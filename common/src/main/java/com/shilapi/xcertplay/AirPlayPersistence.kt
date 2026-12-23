@@ -73,6 +73,7 @@ object AirPlayPersistence {
     private const val KEY_MANUFACTURER = "manufacturer"
     private const val KEY_MODEL = "model"
     private const val KEY_OEM_LABEL = "oem_label"
+    private const val KEY_OEM_LABEL_CHECKED = "oem_label_monjaro_checked"
     private const val KEY_CAR_BRAND = "car_brand_badge"
     private const val KEY_APP_APPEARANCE = "app_appearance"
     private const val KEY_CARPLAY_NIGHT_MODE = "carplay_night_mode"
@@ -728,20 +729,34 @@ object AirPlayPersistence {
 
     fun loadOemLabel(context: Context): String {
         val default = defaultOemLabel()
+        if (MonjaroHeadUnit.detected) dropInheritedBydLabel(context)
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_OEM_LABEL, default)
             // iOS hides the car icon without a label.
             .orEmpty().ifBlank { default }
     }
 
+    /**
+     * Earlier builds stored their default "BYD" with every save of the CarPlay menu, so on the KX11 it is no
+     * choice of the driver's. Dropped once; a "BYD" saved after that stays.
+     */
+    private fun dropInheritedBydLabel(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_OEM_LABEL_CHECKED, false)) return
+        val edit = prefs.edit().putBoolean(KEY_OEM_LABEL_CHECKED, true)
+        if (prefs.getString(KEY_OEM_LABEL, null) == DEFAULT_OEM_LABEL) edit.remove(KEY_OEM_LABEL)
+        edit.apply()
+    }
+
     fun saveOemLabel(context: Context, oemLabel: String) {
+        if (MonjaroHeadUnit.detected) dropInheritedBydLabel(context)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_OEM_LABEL, oemLabel)
             .apply()
     }
 
     /**
-     * BYD-series badge preset shown in CarPlay: "default" uses the packaged BYD icon, any other value
+     * Car-brand badge preset shown in CarPlay: "default" uses the car's own brand, any other value
      * maps to a matching res/raw icon. A custom gallery image (see [loadCustomAirPlayIconFile]) still
      * takes priority over this preset.
      */
@@ -766,9 +781,11 @@ object AirPlayPersistence {
             .putInt(KEY_AMBIENT_LUX_THRESHOLD, threshold.lux).apply()
     }
 
-    fun loadAppAppearance(context: Context): AppAppearance = AppAppearance.fromKey(
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_APP_APPEARANCE, null),
-    )
+    /** Dark until the driver chooses; the Monjaro KX11 follows the car's day and night instead. */
+    fun loadAppAppearance(context: Context): AppAppearance =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_APP_APPEARANCE, null)
+            ?.let(AppAppearance::fromKey)
+            ?: if (MonjaroHeadUnit.detected) AppAppearance.AUTO else AppAppearance.DARK
 
     fun saveAppAppearance(context: Context, appearance: AppAppearance) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

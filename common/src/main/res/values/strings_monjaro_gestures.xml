@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Swipe gestures · fingers</string>
     <string name="settings_monjaro_gesture_slot_down">Swipe down</string>
     <string name="settings_monjaro_gesture_slot_up">Swipe up</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Swipe from the left edge</string>

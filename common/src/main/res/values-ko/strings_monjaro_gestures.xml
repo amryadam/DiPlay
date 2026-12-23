@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">쓸어넘기기 제스처 · 손가락 수</string>
     <string name="settings_monjaro_gesture_slot_down">아래로 쓸기</string>
     <string name="settings_monjaro_gesture_slot_up">위로 쓸기</string>
     <string name="settings_monjaro_gesture_slot_edge_left">왼쪽 가장자리에서 쓸기</string>

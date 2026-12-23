@@ -99,6 +99,29 @@ class MonjaroPersistenceDefaultsTest {
         ShadowBuild.setProduct("kx11_high")
         assertEquals("GEELY", initialOemLabel())
     }
+
+    @Test
+    fun aBydLabelAnEarlierBuildStoredIsDroppedOnceOnMonjaroAndALaterChoiceStays() {
+        val prefs = context.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
+        prefs.edit().putString("oem_label", "BYD").commit()
+        assertEquals("BYD", AirPlayPersistence.loadOemLabel(context)) // another car keeps it
+
+        ShadowBuild.setProduct("kx11_high")
+        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
+        assertFalse(prefs.contains("oem_label"))
+        AirPlayPersistence.saveOemLabel(context, "BYD")
+        assertEquals("BYD", AirPlayPersistence.loadOemLabel(context))
+
+        // Chosen before anything read the label.
+        prefs.edit().clear().putString("oem_label", "BYD").commit()
+        AirPlayPersistence.saveOemLabel(context, "BYD")
+        assertEquals("BYD", AirPlayPersistence.loadOemLabel(context))
+
+        // Any other stored name was typed by the driver.
+        prefs.edit().clear().putString("oem_label", "Monjaro").commit()
+        assertEquals("Monjaro", AirPlayPersistence.loadOemLabel(context))
+    }
+
     @Test
     fun carCallLinkDropIsOffOnOtherCarsWhateverIsStored() {
         AirPlayPersistence.saveCarCallLinkDrop(context, true)

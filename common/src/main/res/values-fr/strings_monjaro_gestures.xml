@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Gestes de balayage · doigts</string>
     <string name="settings_monjaro_gesture_slot_down">Balayer vers le bas</string>
     <string name="settings_monjaro_gesture_slot_up">Balayer vers le haut</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Balayer depuis le bord gauche</string>

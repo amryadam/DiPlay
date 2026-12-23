@@ -1131,6 +1131,7 @@
     <string name="settings_car_brand_title">Huy hiệu thương hiệu xe</string>
     <string name="settings_car_brand_summary">Chọn huy hiệu dòng xe BYD mà CarPlay hiển thị trong danh sách ứng dụng. Tên chỉ được cập nhật khi vẫn là tên mặc định hoặc tên huy hiệu. Chọn một huy hiệu sẽ thay thế ảnh tùy chỉnh.</string>
     <string name="settings_car_brand_default">Mặc định (BYD)</string>
+    <string name="settings_car_brand_default_geely">Mặc định (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">スワイプジェスチャー · 指の本数</string>
     <string name="settings_monjaro_gesture_slot_down">下にスワイプ</string>
     <string name="settings_monjaro_gesture_slot_up">上にスワイプ</string>
     <string name="settings_monjaro_gesture_slot_edge_left">左端からスワイプ</string>

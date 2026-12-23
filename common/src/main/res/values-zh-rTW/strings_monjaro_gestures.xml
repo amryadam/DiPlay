@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">滑動手勢 · 手指數</string>
     <string name="settings_monjaro_gesture_slot_down">向下滑動</string>
     <string name="settings_monjaro_gesture_slot_up">向上滑動</string>
     <string name="settings_monjaro_gesture_slot_edge_left">從左邊緣滑動</string>

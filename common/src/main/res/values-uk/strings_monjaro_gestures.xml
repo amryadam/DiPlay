@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Жести гортання · кількість пальців</string>
     <string name="settings_monjaro_gesture_slot_down">Свайп вниз</string>
     <string name="settings_monjaro_gesture_slot_up">Свайп вгору</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Свайп від лівого краю</string>

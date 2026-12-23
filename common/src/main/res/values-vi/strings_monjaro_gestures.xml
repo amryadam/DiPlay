@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">Cử chỉ vuốt · số ngón tay</string>
     <string name="settings_monjaro_gesture_slot_down">Vuốt xuống</string>
     <string name="settings_monjaro_gesture_slot_up">Vuốt lên</string>
     <string name="settings_monjaro_gesture_slot_edge_left">Vuốt từ cạnh trái</string>

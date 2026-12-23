@@ -18,6 +18,12 @@ https://developer.apple.com/assets/elements/icons/carplay/carplay-96x96_2x.png
 
 CarPlay and the CarPlay icon are Apple Inc. marks/assets. This asset is not covered by the project's open-source code license. Its use here does not imply Apple approval or certification.
 
+## Geely badge
+
+`common/src/main/res/raw/ic_car_geely.png`, the default car badge on the Geely Monjaro KX11, comes from [pull request #1443](https://github.com/shihabal3amri/DiPlay/pull/1443) by [ghanta1996](https://github.com/ghanta1996/DiPlay) (commit `e85ac2e0b1`, GNU GPL version 3). It was fitted onto the 192x192 square CarPlay requires.
+
+The Geely mark belongs to its owner and is not covered by the project's open-source code license. Its use here does not imply Geely's approval.
+
 ## Runtime dependencies
 
 - AndroidX and Jetpack Compose — Android Open Source Project; Apache License 2.0.

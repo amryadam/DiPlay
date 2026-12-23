@@ -760,6 +760,7 @@
     <string name="settings_car_brand_title">شعار العلامة التجارية</string>
     <string name="settings_car_brand_summary">اختر شعار سلسلة BYD الذي يعرضه CarPlay في قائمة التطبيقات. يُحدَّث الاسم فقط عندما يظل الافتراضي أو اسم شعار. اختيار شعار يستبدل أي صورة مخصصة.</string>
     <string name="settings_car_brand_default">افتراضي (BYD)</string>
+    <string name="settings_car_brand_default_geely">افتراضي (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

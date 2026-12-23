@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_monjaro_gesture_fingers_label">إيماءات السحب · عدد الأصابع</string>
     <string name="settings_monjaro_gesture_slot_down">السحب لأسفل</string>
     <string name="settings_monjaro_gesture_slot_up">السحب لأعلى</string>
     <string name="settings_monjaro_gesture_slot_edge_left">السحب من الحافة اليسرى</string>

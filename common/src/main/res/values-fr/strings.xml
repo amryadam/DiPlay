@@ -856,6 +856,7 @@
     <string name="settings_car_brand_title">Badge de la marque</string>
     <string name="settings_car_brand_summary">Choisit le badge de la gamme BYD que CarPlay affiche dans sa liste d’apps. Le nom n’est modifié que s’il est encore celui par défaut ou celui d’un badge. Choisir un badge remplace une image personnalisée.</string>
     <string name="settings_car_brand_default">Par défaut (BYD)</string>
+    <string name="settings_car_brand_default_geely">Par défaut (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>
