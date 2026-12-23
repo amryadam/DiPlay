@@ -1020,9 +1020,7 @@ open class CarPlayHostActivity : ComponentActivity() {
             resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
         airPlayIdentity = AirPlayPersistence.loadIdentity(this)
         loadPersistedSettings()
-        CarHotspotSync.syncInBackground(this, CarPlayBackgroundSession::hasSession) {
-            runOnUiThread { if (!isFinishing && !isDestroyed) loadConnectionSettings() }
-        }
+        prepareMonjaroStart()
         locationPermissionAvailable = hasFineLocationPermission()
         setContentView(buildContentView())
         applyFullscreenMode()
@@ -1145,6 +1143,54 @@ open class CarPlayHostActivity : ComponentActivity() {
         manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this)
         manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this)
         manualHotspotInterface = AirPlayPersistence.loadManualHotspotInterface(this)
+    }
+
+    /** Set only on the KX11, whose permissions and hotspot details are read from the car before the first start. */
+    private var monjaroPreparation: MonjaroStartup.Preparation? = null
+    private var monjaroStartHeld = false
+    private var monjaroStartPrepared = false
+    // The first start stopped waiting for a slow ADB.
+    private var monjaroStartOverdue = false
+    // This host's controller started before the car's details arrived and has not connected since.
+    private var startedWithoutCarDetails = false
+    private val releaseMonjaroStart = Runnable {
+        if (monjaroPreparation?.finished != false || isDestroyed) return@Runnable
+        monjaroStartOverdue = true
+        appendLog("Car permissions and hotspot details not read within ${MonjaroStartup.START_WAIT_MILLIS} ms; starting without them")
+        maybeStartCarPlay()
+    }
+
+    private fun prepareMonjaroStart() {
+        val preparation = MonjaroStartup.prepare(this, CarPlayBackgroundSession.hasSession()) ?: return
+        monjaroPreparation = preparation
+        preparation.onFinished { result ->
+            mainHandler.post { if (!isFinishing && !isDestroyed) onMonjaroStartPrepared(result) }
+        }
+    }
+
+    /** Holds the first start for a bounded time; [onMonjaroStartPrepared] or [releaseMonjaroStart] starts it. */
+    private fun waitsForMonjaroPreparation(): Boolean {
+        val preparation = monjaroPreparation ?: return false
+        if (preparation.finished || monjaroStartOverdue) return false
+        if (!monjaroStartHeld) {
+            monjaroStartHeld = true
+            mainHandler.postDelayed(releaseMonjaroStart, MonjaroStartup.START_WAIT_MILLIS)
+        }
+        return true
+    }
+
+    private fun onMonjaroStartPrepared(result: MonjaroStartup.Result) {
+        mainHandler.removeCallbacks(releaseMonjaroStart)
+        monjaroStartPrepared = true
+        // An open menu owns these fields; opening and leaving it reads the saved values again.
+        if (!menuOpen) loadConnectionSettings()
+        if (startedWithoutCarDetails && result.connectionChanged) {
+            // Cleared first: one restart, whatever the new start does.
+            startedWithoutCarDetails = false
+            restartCarPlay("Car hotspot or map details changed after the start; starting again with them")
+        } else if (monjaroStartHeld && controller == null) {
+            maybeStartCarPlay()
+        }
     }
 
     private fun requestStartupPrerequisites() {
@@ -2252,6 +2298,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         videoPlayerHeldSize = false
         mainHandler.removeCallbacks(expireOldLogLines)
         mainHandler.removeCallbacks(pollConfiguration)
+        mainHandler.removeCallbacks(releaseMonjaroStart)
         videoSurfaceOwner.clear()
         currentSurfaceTexture = null
         fallbackVideoView = null
@@ -6005,6 +6052,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         if (status is CarPlayStatus.RunningControl || status is CarPlayStatus.RunningWireless) {
             controlRunningCount++
             lossSinceControlRunning = false
+            startedWithoutCarDetails = false
         } else if (status is CarPlayStatus.Failed || status is CarPlayStatus.ControlEnded) {
             lossSinceControlRunning = true
         }
@@ -6063,6 +6111,7 @@ open class CarPlayHostActivity : ComponentActivity() {
         displayDiagnosticAttempt = DisplayDiagnosticSnapshot.currentAttempt(this)
         adbClusterConfigured = AdbClusterRouter.enabled(this) && snapshot.controller.configuredClusterSize() ==
             (DiLink4ClusterDisplay.STREAM_WIDTH to DiLink4ClusterDisplay.STREAM_HEIGHT)
+        startedWithoutCarDetails = false
         controller = snapshot.controller
         updateClusterMapShown()
         // The host that started the session closed its log; video lines now belong in this one.
@@ -6692,6 +6741,10 @@ open class CarPlayHostActivity : ComponentActivity() {
         ) {
             return
         }
+        if (waitsForMonjaroPreparation()) return
+        // Prepared, but its callback has not reached this thread yet.
+        if (monjaroPreparation?.finished == true && !monjaroStartPrepared) loadConnectionSettings()
+        startedWithoutCarDetails = monjaroPreparation?.finished == false
         startCarPlay(startWindow(size))
     }
 

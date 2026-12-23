@@ -272,4 +272,36 @@ class MonjaroBootStartTest {
         assertNull(musicPrefs.getString("held_address", null))
         assertNull(musicPrefs.getString("dropped_address", null))
     }
+
+    @Test
+    fun theBootBroadcastIsFinishedInTimeWhileTheUnlockIsStillAwaited() {
+        AirPlayPersistence.saveAutoStartOnBoot(app, true)
+        shadowOf(userManager).setUserUnlocked(false)
+        var launches = 0
+        val context = trackingContext { launches++ }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(received: Context, intent: Intent) =
+                MonjaroBootStart.onLockedBootCompleted(this, context, monjaro = true)
+        }
+        app.registerReceiver(receiver, android.content.IntentFilter("test.LOCKED_BOOT"))
+        try {
+            app.sendBroadcast(Intent("test.LOCKED_BOOT"))
+            shadowOf(Looper.getMainLooper()).idle()
+            val broadcast = shadowOf(shadowOf(receiver).originalPendingResult).future
+            assertTrue(shadowOf(receiver).wentAsync())
+            assertFalse(broadcast.isDone)
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MonjaroBootStart.BROADCAST_HOLD_MILLIS))
+            assertTrue(broadcast.isDone)
+            assertEquals(0, launches)
+
+            // The driver unlocks later: DiPlay still opens, and the broadcast is not finished twice.
+            shadowOf(userManager).setUserUnlocked(true)
+            app.sendBroadcast(Intent(Intent.ACTION_USER_UNLOCKED))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, launches)
+        } finally {
+            app.unregisterReceiver(receiver)
+        }
+    }
 }

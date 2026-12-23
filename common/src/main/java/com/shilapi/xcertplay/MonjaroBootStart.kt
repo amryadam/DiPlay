@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
 import android.provider.Settings
@@ -36,6 +38,12 @@ internal object MonjaroBootStart {
 
     /** The accessibility service counts as "just booted" within 3 minutes of the head unit starting. */
     internal const val ACCESSIBILITY_BOOT_MILLIS = 3 * 60_000L
+
+    /**
+     * How long the boot broadcast waits for the unlock. The car's boot continues behind it, and Android reports
+     * an app that keeps a broadcast for 10 s; the unlock receiver goes on waiting without it.
+     */
+    internal const val BROADCAST_HOLD_MILLIS = 5_000L
 
     internal var processToken: String = UUID.randomUUID().toString()
 
@@ -76,6 +84,13 @@ internal object MonjaroBootStart {
         // Credential-protected storage is unavailable until ACTION_USER_UNLOCKED; never read prefs yet.
         val app = context.applicationContext ?: context
         val pending = receiver.goAsync()
+        val released = AtomicBoolean(false)
+        val main = Handler(Looper.getMainLooper())
+        val finishBroadcast = Runnable { if (released.compareAndSet(false, true)) pending?.finish() }
+        fun finishNow() {
+            main.removeCallbacks(finishBroadcast)
+            finishBroadcast.run()
+        }
         val handled = AtomicBoolean(false)
         val unlockReceiver = object : BroadcastReceiver() {
             override fun onReceive(unlocked: Context, unlock: Intent) {
@@ -84,7 +99,7 @@ internal object MonjaroBootStart {
                 try {
                     launchAfterBoot(app, monjaro = true)
                 } finally {
-                    pending?.finish()
+                    finishNow()
                 }
             }
         }
@@ -96,16 +111,17 @@ internal object MonjaroBootStart {
             }
         }.isSuccess
         if (!registered) {
-            pending?.finish()
+            finishNow()
             return
         }
+        main.postDelayed(finishBroadcast, BROADCAST_HOLD_MILLIS)
         // Close the race where the user unlocked between the check above and registerReceiver().
         if (isUserUnlocked(app) && handled.compareAndSet(false, true)) {
             runCatching { app.unregisterReceiver(unlockReceiver) }
             try {
                 launchAfterBoot(app, monjaro = true)
             } finally {
-                pending?.finish()
+                finishNow()
             }
         }
     }

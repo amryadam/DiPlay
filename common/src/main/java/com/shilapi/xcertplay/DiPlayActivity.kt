@@ -3820,14 +3820,13 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     private fun startCarHotspotOnLaunch() {
         if (!MonjaroHeadUnit.detected && !startupHotspotEligible()) return
         val app = applicationContext
+        // Asked for here, before CarPlay opens, so the CarPlay screen joins this run.
+        val preparation = MonjaroStartup.prepare(app, CarPlayBackgroundSession.hasSession())
         Thread({
-            if (MonjaroHeadUnit.detected) {
-                if (runCatching { AutoPermissions.run(app, CarPlayBackgroundSession.hasSession()) }.getOrDefault(false)) {
-                    MonjaroClusterMapSettings.enableClusterMapOnce(app)
-                    runOnUiThread { if (!isFinishing && !isDestroyed && page != "setup") render() }
-                }
-                if (runCatching { CarHotspotSync.sync(app, CarPlayBackgroundSession.hasSession()) }.getOrDefault(false)) {
-                    runOnUiThread { if (!isFinishing && !isDestroyed && page == "home") render() }
+            preparation?.await()?.let { result ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && (result.permissionsChanged && page != "setup" ||
+                            result.hotspotChanged && page == "home")) render()
                 }
             }
             if (!startupHotspotEligible()) return@Thread

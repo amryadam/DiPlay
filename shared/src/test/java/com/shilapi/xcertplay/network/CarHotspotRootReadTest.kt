@@ -113,9 +113,10 @@ class CarHotspotRootReadTest {
             CarHotspotRootRead.Parsed.Failed("softap.conf version 7 not understood"),
             CarHotspotRootRead.parse(softap(7, "Secret", 4, "12345678")),
         )
+        // An unknown security type still needs its key.
         assertEquals(
-            CarHotspotRootRead.Parsed.Failed("security type 2 not supported"),
-            CarHotspotRootRead.parse(softap(3, "Secret", 2, "12345678")),
+            CarHotspotRootRead.Parsed.Failed("a secured hotspot without a key"),
+            CarHotspotRootRead.parse(softap(3, "Secret", 2, "")),
         )
         assertEquals(
             CarHotspotRootRead.Parsed.Failed("the car saved no hotspot name"),
@@ -231,5 +232,21 @@ class CarHotspotRootReadTest {
             CarHotspotRootRead.Outcome(problem = "refused: no root (su refused)", via = "su")
         }
         assertEquals(CarHotspotConfigRead.Reason.UNAVAILABLE, monjaroNoRoot.reason)
+    }
+
+    @Test
+    fun aVendorsOwnSecurityTypeWithAKeyReadsAsWpa2() {
+        for (type in listOf(1, 2, 4, 6, 9, -1)) {
+            assertEquals(
+                CarHotspotRootRead.Parsed.Read(
+                    CarHotspotSavedCredentials("Monjaro", "12345678", ManualHotspotSecurity.WPA2)),
+                CarHotspotRootRead.parse(softap(3, "Monjaro", type, "12345678")),
+            )
+        }
+        assertEquals(
+            CarHotspotRootRead.Parsed.Read(
+                CarHotspotSavedCredentials("Monjaro", "12345678", ManualHotspotSecurity.WPA3)),
+            CarHotspotRootRead.parse(softap(3, "Monjaro", 8, "12345678")),
+        )
     }
 }

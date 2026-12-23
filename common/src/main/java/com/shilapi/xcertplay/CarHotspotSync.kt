@@ -91,14 +91,4 @@ internal object CarHotspotSync {
         Log.i(TAG, "sync: updated saved car hotspot details ($changed)")
         return true
     }
-
-    fun syncInBackground(context: Context, hasSession: () -> Boolean, onUpdated: () -> Unit) {
-        val app = context.applicationContext
-        if (!eligible(app, hasSession())) return
-        Thread({
-            if (runCatching { sync(app, hasSession()) }.getOrDefault(false)) {
-                onUpdated()
-            }
-        }, "diplay-hotspot-sync").start()
-    }
 }

@@ -30,8 +30,6 @@ object CarHotspotRootRead {
 
     /** WifiConfiguration.KeyMgmt values a hotspot uses. */
     private const val KEY_NONE = 0
-    private const val KEY_WPA_PSK = 1
-    private const val KEY_WPA2_PSK = 4
     private const val KEY_SAE = 8
 
     fun supported(sdk: Int = Build.VERSION.SDK_INT): Boolean =
@@ -157,10 +155,10 @@ object CarHotspotRootRead {
             val key = if (keyManagement != KEY_NONE) readBoundedUtf(input) else ""
             val security = when (keyManagement) {
                 KEY_NONE -> ManualHotspotSecurity.OPEN
-                // DiPlay offers WPA2 to the iPhone; a WPA hotspot accepts the same key.
-                KEY_WPA2_PSK, KEY_WPA_PSK -> ManualHotspotSecurity.WPA2
                 KEY_SAE -> ManualHotspotSecurity.WPA3
-                else -> return Parsed.Failed("security type $keyManagement not supported")
+                // DiPlay offers WPA2 to the iPhone; a WPA hotspot accepts the same key. A vendor's own number
+                // for a hotspot with a key (as G3.2 reads it) is most likely one of the two as well.
+                else -> ManualHotspotSecurity.WPA2
             }
             when {
                 ssid.isBlank() -> Parsed.Failed("the car saved no hotspot name")
