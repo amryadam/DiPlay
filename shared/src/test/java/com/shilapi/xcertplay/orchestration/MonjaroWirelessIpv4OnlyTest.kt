@@ -9,6 +9,7 @@ import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.network.HotspotAddressPolicy
 import com.shilapi.xcertplay.network.HotspotAddressRecovery
+import com.shilapi.xcertplay.network.WifiScanPause
 import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
@@ -25,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
@@ -106,7 +108,7 @@ class MonjaroWirelessIpv4OnlyTest {
     }
 
     @Test
-    fun carCallLinkDropDefaultsTrueOnMonjaroAndRespectsSavedChoice() {
+    fun carCallLinkDropIsMonjaroOnlyDefaultsOnThereAndRespectsSavedChoice() {
         val airPlayPrefs = app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
         airPlayPrefs.edit().clear().commit()
         assertFalse(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = false))
@@ -114,7 +116,38 @@ class MonjaroWirelessIpv4OnlyTest {
         airPlayPrefs.edit().putBoolean("car_call_link_drop", false).commit()
         assertFalse(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = true))
         airPlayPrefs.edit().putBoolean("car_call_link_drop", true).commit()
-        assertTrue(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = false))
+        assertTrue(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = true))
+        // A backup restored on another car must not drop that car's phone link: it has no switch for it.
+        assertFalse(CarPlayController.carCallLinkDropEnabled(airPlayPrefs, monjaro = false))
+    }
+
+    @Test
+    fun theControllerPausesTheCarsWifiSearchBesideTheMonjaroHotspotOnlyWhenTheDriverChoseIt() {
+        val airPlayPrefs = app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
+        airPlayPrefs.edit().clear().commit()
+        ShadowBuild.setProduct("kx11_high")
+        val controller = newWirelessController(wirelessIpv4Only = false)
+        fun pauses(backend: WirelessHotspotBackend): Boolean {
+            setField(controller, "wifiScanPause", null)
+            CarPlayController::class.java.getDeclaredMethod("pauseWifiScans", WirelessHotspotBackend::class.java, Pair::class.java)
+                .apply { isAccessible = true }
+                .invoke(controller, backend, true to android.net.wifi.SupplicantState.SCANNING)
+            val field = CarPlayController::class.java.getDeclaredField("wifiScanPause").apply { isAccessible = true }
+            val pause = field.get(controller) as WifiScanPause?
+            pause?.close()
+            return pause != null
+        }
+        try {
+            assertFalse(pauses(WirelessHotspotBackend.MANUAL_HOTSPOT))
+            assertTrue(pauses(WirelessHotspotBackend.WIFI_P2P))
+            airPlayPrefs.edit().putBoolean("wifi_direct_scan_pause", true).commit()
+            assertTrue(pauses(WirelessHotspotBackend.MANUAL_HOTSPOT))
+        } finally {
+            ShadowBuild.setProduct("robolectric")
+            airPlayPrefs.edit().clear().commit()
+            controller.close()
+            assertTrue(controller.awaitClosed(5_000))
+        }
     }
 
     private fun runtimeConfig(wirelessIpv4Only: Boolean = false) = CarPlayRuntimeConfig(

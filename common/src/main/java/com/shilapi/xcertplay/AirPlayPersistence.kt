@@ -20,6 +20,7 @@ import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.MfiTarget
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.network.MonjaroHeadUnit
+import com.shilapi.xcertplay.network.WifiScanPauseSetting
 import com.shilapi.xcertplay.network.WifiP2pChannels
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
@@ -60,7 +61,7 @@ object AirPlayPersistence {
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
     private const val KEY_WIFI_P2P_PREFERRED_CHANNEL = "wifi_p2p_preferred_channel"
     /** Read by CarPlayController in the shared module under the same name. */
-    const val KEY_WIFI_DIRECT_SCAN_PAUSE = "wifi_direct_scan_pause"
+    const val KEY_WIFI_DIRECT_SCAN_PAUSE = WifiScanPauseSetting.KEY
     private const val KEY_WIRELESS_OFFER_ALL_ADDRESSES = "wireless_offer_all_addresses"
     private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
     private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
@@ -484,9 +485,17 @@ object AirPlayPersistence {
             .putInt(KEY_WIFI_P2P_PREFERRED_CHANNEL, channel).apply()
     }
 
-    /** Wi-Fi Direct: pause the car's own Wi-Fi search while CarPlay runs (on by default, needs ADB). */
-    fun loadWifiDirectScanPause(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_WIFI_DIRECT_SCAN_PAUSE, true)
+    /**
+     * Pause the car's own Wi-Fi search while CarPlay runs (needs ADB). What applies in [mode]: on by default,
+     * but off beside the car hotspot on the Monjaro KX11 (see [WifiScanPauseSetting]).
+     */
+    fun loadWifiDirectScanPause(
+        context: Context,
+        mode: WirelessHotspotMode = loadWirelessHotspotMode(context),
+    ): Boolean = WifiScanPauseSetting.enabled(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE),
+        carHotspot = mode == WirelessHotspotMode.MANUAL,
+    )
 
     fun saveWifiDirectScanPause(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -900,10 +909,10 @@ object AirPlayPersistence {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_MUSIC_LINK_DROP, enabled).apply()
     }
 
-    /** Drop the car's own Bluetooth phone (HFP client) link while CarPlay runs; defaults on for Monjaro KX11. */
-    fun loadCarCallLinkDrop(context: Context): Boolean =
+    /** Drop the car's own Bluetooth phone (HFP client) link while CarPlay runs: Monjaro KX11 only, on by default. */
+    fun loadCarCallLinkDrop(context: Context): Boolean = MonjaroHeadUnit.detected &&
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_CAR_CALL_LINK_DROP, MonjaroHeadUnit.detected)
+            .getBoolean(KEY_CAR_CALL_LINK_DROP, true)
 
     fun saveCarCallLinkDrop(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_CALL_LINK_DROP, enabled).apply()

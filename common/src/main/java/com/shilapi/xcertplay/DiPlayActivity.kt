@@ -4446,7 +4446,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             // Some cars keep their Wi-Fi client on beside the hotspot; the same pause applies there (#755).
             toggle(parent, getString(R.string.settings_wifi_direct_scan_pause),
                 getString(R.string.settings_car_hotspot_scan_pause_description),
-                AirPlayPersistence.loadWifiDirectScanPause(this)) {
+                AirPlayPersistence.loadWifiDirectScanPause(this, WirelessHotspotMode.MANUAL)) {
                 AirPlayPersistence.saveWifiDirectScanPause(this, it)
                 markReconnectNeeded()
             }
@@ -4469,7 +4469,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             // #755: the pause also stops the car joining a known network, such as the phone's hotspot, by itself.
             toggle(parent, getString(R.string.settings_wifi_direct_scan_pause),
                 getString(R.string.settings_wifi_direct_scan_pause_description),
-                AirPlayPersistence.loadWifiDirectScanPause(this)) {
+                AirPlayPersistence.loadWifiDirectScanPause(this, WirelessHotspotMode.WIFI_P2P)) {
                 AirPlayPersistence.saveWifiDirectScanPause(this, it)
                 markReconnectNeeded()
             }

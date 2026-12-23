@@ -277,4 +277,23 @@ class WifiDirectChannelSettingsTest {
         }
         return null
     }
+
+    @Test fun theMonjaroShowsThePauseOffBesideItsHotspotAndOnOverWifiDirect() {
+        val title = activity.getString(R.string.settings_wifi_direct_scan_pause)
+        org.robolectric.shadows.ShadowBuild.setProduct("kx11_high")
+        try {
+            assertTrue(findSwitch(controls(), title)!!.isChecked)
+            AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.MANUAL)
+            val hotspot = findSwitch(controls(), title)!!
+            assertFalse(hotspot.isChecked)
+            assertFalse(AirPlayPersistence.loadWifiDirectScanPause(activity))
+            // The driver's choice is stored and shown.
+            hotspot.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(prefs.getBoolean(AirPlayPersistence.KEY_WIFI_DIRECT_SCAN_PAUSE, false))
+            assertTrue(findSwitch(controls(), title)!!.isChecked)
+        } finally {
+            org.robolectric.shadows.ShadowBuild.setProduct("robolectric")
+        }
+    }
 }

@@ -99,4 +99,13 @@ class MonjaroPersistenceDefaultsTest {
         ShadowBuild.setProduct("kx11_high")
         assertEquals("GEELY", initialOemLabel())
     }
+    @Test
+    fun carCallLinkDropIsOffOnOtherCarsWhateverIsStored() {
+        AirPlayPersistence.saveCarCallLinkDrop(context, true)
+        assertFalse(AirPlayPersistence.loadCarCallLinkDrop(context))
+        ShadowBuild.setProduct("kx11_high")
+        assertTrue(AirPlayPersistence.loadCarCallLinkDrop(context))
+        AirPlayPersistence.saveCarCallLinkDrop(context, false)
+        assertFalse(AirPlayPersistence.loadCarCallLinkDrop(context))
+    }
 }

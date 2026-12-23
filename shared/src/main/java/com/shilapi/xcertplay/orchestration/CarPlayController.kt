@@ -60,6 +60,7 @@ import com.shilapi.xcertplay.network.HotspotAddressRecovery
 import com.shilapi.xcertplay.network.ProvenAddressFamily
 import com.shilapi.xcertplay.network.WifiP2pGroupManager
 import com.shilapi.xcertplay.network.WifiScanPause
+import com.shilapi.xcertplay.network.WifiScanPauseSetting
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotManager
@@ -3112,8 +3113,10 @@ class CarPlayController(
             }
             if (closed || !WifiScanPause.eligible(backend, clientSearchingBesideHotspot = clientSearching)) return@synchronized
             // Settings → Connection lets a driver keep the car's automatic joining, e.g. for the phone's hotspot (#755).
-            if (!appContext.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE)
-                    .getBoolean("wifi_direct_scan_pause", true)) {
+            if (!WifiScanPauseSetting.enabled(
+                    appContext.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE),
+                    carHotspot = backend == WirelessHotspotBackend.MANUAL_HOTSPOT,
+                )) {
                 if (wifiScanPause == null) debugLog("Wi-Fi scan pause off in Settings; the car keeps searching and joining networks")
                 return@synchronized
             }
@@ -3882,9 +3885,10 @@ class CarPlayController(
             monjaro: Boolean = MonjaroHeadUnit.detected,
         ): Boolean = prefs.getBoolean("car_music_link_drop", monjaro)
 
+        /** Only the KX11 drops the car's phone link: a restored or old setting must not do it on another car. */
         internal fun carCallLinkDropEnabled(
             prefs: android.content.SharedPreferences,
             monjaro: Boolean = MonjaroHeadUnit.detected,
-        ): Boolean = prefs.getBoolean("car_call_link_drop", monjaro)
+        ): Boolean = monjaro && prefs.getBoolean("car_call_link_drop", true)
     }
 }
