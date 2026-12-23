@@ -39,9 +39,9 @@ class PhoneBluetoothReceiverTest {
         PhoneWakeHold.sessionStarted(app)
     }
 
-    private fun event(address: String): Intent {
+    private fun event(address: String, action: String = BluetoothDevice.ACTION_ACL_CONNECTED): Intent {
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice(address)
-        return Intent(BluetoothDevice.ACTION_ACL_CONNECTED)
+        return Intent(action)
             .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
     }
 
@@ -124,6 +124,54 @@ class PhoneBluetoothReceiverTest {
         assertEquals(1, launches.size)
         assertEquals(DiPlayActivity::class.java.name, launches.single().component?.className)
         assertTrue(PhoneWakeDiagnostics.report(app).contains("result=startActivity-returned"))
+    }
+
+    @Test fun aPhoneThatLeftAndCameBackOpensDiPlayDuringTheHoldButTheGiveBackDoesNot() {
+        DiPlayPreferences.saveConnectOnPhoneBluetooth(app, true)
+        val launches = mutableListOf<Intent>()
+        val context = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) { launches += intent }
+        }
+        val receiver = PhoneBluetoothReceiver(monjaro = true)
+        fun disconnect(address: String) = receiver.onReceive(context, event(address, BluetoothDevice.ACTION_ACL_DISCONNECTED))
+        fun pass(seconds: Long) = ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
+
+        // Disconnect pressed; the driver stays. The give-back raises a connection.
+        PhoneWakeHold.driverEnded(app)
+        pass(20)
+        PhoneWakeHold.linkGiveBack(app)
+        pass(2)
+        receiver.onReceive(context, event(selected))
+        assertTrue(launches.isEmpty())
+
+        // Another phone coming and going says nothing about the selected one.
+        pass(15)
+        disconnect("AA:BB:CC:DD:EE:FF")
+        pass(12)
+        receiver.onReceive(context, event(selected))
+        assertTrue(launches.isEmpty())
+
+        // The driver leaves with the phone and comes back, still within the hold.
+        disconnect(selected)
+        pass(20)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+        assertTrue(launches.isEmpty())
+        receiver.onReceive(context, event(selected))
+        assertEquals(1, launches.size)
+    }
+
+    @Test fun theMobileAppReceivesBothLinkEventsAndOtherCarsIgnoreTheDisconnect() {
+        PhoneWakeHold.driverEnded(app)
+        val before = app.getSharedPreferences("diplay_phone_wake_hold", Context.MODE_PRIVATE).all.toMap()
+        DiPlayPreferences.saveConnectOnPhoneBluetooth(app, true)
+        PhoneBluetoothReceiver(monjaro = false)
+            .onReceive(app, event(selected, BluetoothDevice.ACTION_ACL_DISCONNECTED))
+        assertEquals(before, app.getSharedPreferences("diplay_phone_wake_hold", Context.MODE_PRIVATE).all.toMap())
+
+        val manifest = java.io.File("../mobile/src/main/AndroidManifest.xml").readText()
+        val receiver = manifest.substringAfter("xcertplay.PhoneBluetoothReceiver").substringBefore("</receiver>")
+        assertTrue(receiver.contains("android.bluetooth.device.action.ACL_CONNECTED"))
+        assertTrue(receiver.contains("android.bluetooth.device.action.ACL_DISCONNECTED"))
     }
 
     @Test fun otherCarsIgnoreWakeHold() {

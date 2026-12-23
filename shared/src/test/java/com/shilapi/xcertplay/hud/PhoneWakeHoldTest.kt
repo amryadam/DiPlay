@@ -172,4 +172,72 @@ class PhoneWakeHoldTest {
         PhoneWakeHold.linkGiveBack(app)
         assertFalse(PhoneWakeHold.holdsWake(app))
     }
+
+    private fun pass(seconds: Long) = ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
+
+    @Test
+    fun aPhoneThatLeftAfterTheGiveBackAndCameBackIsAReturn() {
+        PhoneWakeHold.driverEnded(app)
+        pass(20)
+        PhoneWakeHold.linkGiveBack(app)
+        pass(15)
+        PhoneWakeHold.phoneLeft(app)
+        pass(10)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+        assertTrue(PhoneWakeHold.phoneReturned(app))
+        // One absence is one return.
+        assertFalse(PhoneWakeHold.phoneReturned(app))
+    }
+
+    @Test
+    fun theGiveBackItselfIsNeverAReturn() {
+        // No drop at all: the give-back only brought a link up.
+        PhoneWakeHold.driverEnded(app)
+        pass(20)
+        PhoneWakeHold.linkGiveBack(app)
+        pass(3)
+        assertFalse(PhoneWakeHold.phoneReturned(app))
+
+        // The link dropped with the session; the give-back, or the car's own retry long after it, brought it up.
+        PhoneWakeHold.sessionStarted(app)
+        PhoneWakeHold.driverEnded(app)
+        pass(2)
+        PhoneWakeHold.phoneLeft(app)
+        pass(18)
+        PhoneWakeHold.linkGiveBack(app)
+        pass(40)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+        assertFalse(PhoneWakeHold.phoneReturned(app))
+
+        // The iPhone refused the give-back a few seconds in, and the car tried again later.
+        PhoneWakeHold.sessionStarted(app)
+        PhoneWakeHold.driverEnded(app)
+        PhoneWakeHold.linkGiveBack(app)
+        pass(7)
+        PhoneWakeHold.phoneLeft(app)
+        pass(60)
+        assertTrue(PhoneWakeHold.holdsWake(app))
+        assertFalse(PhoneWakeHold.phoneReturned(app))
+    }
+
+    @Test
+    fun aLinkThatOnlyFlappedAndAnAbsenceFromAnotherBootAreNoReturn() {
+        PhoneWakeHold.driverEnded(app)
+        PhoneWakeHold.linkGiveBack(app)
+        pass(30)
+        PhoneWakeHold.phoneLeft(app)
+        pass(9)
+        assertFalse(PhoneWakeHold.phoneReturned(app))
+
+        PhoneWakeHold.phoneLeft(app)
+        pass(20)
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        assertFalse(PhoneWakeHold.phoneReturned(app))
+    }
+
+    @Test
+    fun aDropOutsideAHoldIsNotNoted() {
+        PhoneWakeHold.phoneLeft(app)
+        assertTrue(prefs.all.isEmpty())
+    }
 }

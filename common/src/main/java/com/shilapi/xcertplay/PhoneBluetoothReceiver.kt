@@ -19,7 +19,9 @@ class PhoneBluetoothReceiver internal constructor(
     constructor() : this(MonjaroHeadUnit.detected)
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED ||
+        // Only the KX11 holds the wake-up off, and only the hold needs to know that the phone left.
+        val left = monjaro && intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED
+        if ((!left && intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) ||
             !DiPlayPreferences.connectOnPhoneBluetooth(context, monjaro) ||
             CarPlayBackgroundSession.hasSession()) return
         val selected = DiPlayPreferences.phoneAddress(context) ?: return
@@ -34,10 +36,16 @@ class PhoneBluetoothReceiver internal constructor(
         val address = runCatching { device.address }.getOrNull() ?: return
         if (!address.equals(selected, ignoreCase = true)) return
 
+        if (left) {
+            PhoneWakeHold.phoneLeft(context)
+            return
+        }
+
         // On the KX11, ignore ACL_CONNECTED raised right after the driver ended CarPlay or while
-        // DiPlay gives the car's Bluetooth links back. Return before writing the dedupe marker so a
-        // real phone connection right after the hold expires is not suppressed.
-        if (monjaro && PhoneWakeHold.holdsWake(context)) {
+        // DiPlay gives the car's Bluetooth links back, unless the phone left the car since. Return
+        // before writing the dedupe marker so a real phone connection right after the hold expires
+        // is not suppressed.
+        if (monjaro && PhoneWakeHold.holdsWake(context) && !PhoneWakeHold.phoneReturned(context)) {
             PhoneWakeDiagnostics.record(context, "held")
             return
         }
