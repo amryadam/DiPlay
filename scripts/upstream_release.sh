@@ -21,6 +21,7 @@ if conflicts=$(git merge-tree --write-tree --name-only --no-messages HEAD "$comm
 else
     echo "These files have conflicts:"
     echo
+    # shellcheck disable=SC2016 # The backticks are Markdown, not a command.
     echo "$conflicts" | tail -n +2 | sed 's/.*/- `&`/'
 fi
 echo

@@ -16,14 +16,24 @@ Both are licensed under GPL-3.0.
 
 | Branch | Holds |
 |---|---|
-| `main` | An exact copy of upstream; never commit here |
-| `monjaro` | This app: upstream plus our changes |
-| `sync/<version>` | One upstream release being merged and tested |
+| `main` | The released app; versions are tagged here |
+| `dev` | Finished work that waits for the next version |
+| `feature/`, `fix/`, `chore/`, `docs/` | One change each, merged into `dev` |
+
+Upstream is not a branch of this repository.
+It is the Git remote `upstream`:
+
+```sh
+git remote add upstream https://github.com/shihabal3amri/DiPlay
+git fetch upstream --no-tags
+```
+
+Fetch it without tags, and never push its tags here.
 
 ## Our changes
 
 Add a row here with every new change.
-`git log main..monjaro` lists the exact commits.
+`git log upstream/main..main` lists the exact commits.
 
 | Change | Why | Where |
 |---|---|---|
@@ -43,29 +53,32 @@ A weekly check opens an issue for each new upstream release.
 Merge, never rebase, so published history does not change.
 
 ```sh
-git fetch upstream --tags
-git push origin v0.2.24^{commit}:refs/heads/main  # main stays a copy of upstream
-git switch -c sync/0.2.24 monjaro
-git merge v0.2.24                                 # resolve conflicts, keep upstream's style
+git fetch upstream refs/tags/v0.2.24
+git worktree add ../DiPlay-upstream -b chore/upstream-0-2-24 origin/dev
+cd ../DiPlay-upstream
+git merge FETCH_HEAD    # resolve conflicts, keep upstream's style
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug
-# test in the car, then:
-git switch monjaro
-git merge --no-ff sync/0.2.24
 ```
+
+Test the result in the car, then merge the branch into `dev` like any other change.
 
 Check these after every merge:
 
 - Drop a change of ours when upstream now does the same.
+- Keep `.github/workflows/pages.yml` deleted; it publishes upstream's website.
 - Keep upstream's `versionCode` and `versionName` in `mobile/build.gradle.kts` as they are.
 
 ## Publish a version
 
 The number after `monjaro.` goes up by one each time and never goes back to 1 for the same upstream version.
 
+Merge `dev` into `main` with a pull request first.
+Only the repository owner tags a version:
+
 ```sh
-git switch monjaro
-git tag v0.2.23-monjaro.1
-git push origin monjaro v0.2.23-monjaro.1
+git fetch origin
+git tag v0.2.23-monjaro.2 origin/main
+git push origin v0.2.23-monjaro.2
 ```
 
 GitHub tests, builds, signs and publishes it.
@@ -76,12 +89,6 @@ Deleting a release does not undo it in a car that already installed it.
 
 ## First-time GitHub setup
 
-- In a fork, open the Actions tab and enable workflows, and enable `Watch upstream releases`.
-  GitHub keeps both off in a new fork, without an error.
-- Make `monjaro` the default branch, because scheduled checks run only from there.
-- Turn on Issues, which GitHub turns off in forks.
-- Turn off the workflow `Publish download site`, which is for upstream's website.
-- Allow only the owner to create tags like `v*-monjaro.*`, because a tag starts a signed build.
 - Add these repository secrets:
 
 ```yaml

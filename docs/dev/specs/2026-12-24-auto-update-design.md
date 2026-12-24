@@ -84,13 +84,14 @@ The original project is `shihabal3amri/DiPlay`, called upstream here.
 
 | Branch | Holds |
 |---|---|
-| `main` | An exact copy of upstream, never our own commits |
-| `monjaro` | Our app: upstream plus our changes; releases are tagged here |
-| `sync/<version>` | A short-lived branch where one upstream release is merged and tested |
+| `main` | The released app; versions are tagged here |
+| `dev` | Finished work that waits for the next version |
+| `chore/upstream-<version>` | A short-lived branch where one upstream release is merged and tested |
 
+- Upstream is a Git remote, not a branch of our repository.
 - Upstream releases are merged, not rebased, so published history never changes.
 - `MONJARO.md` lists every change of ours, why it exists and where it lives.
-- `git log main..monjaro` is the exact list of our commits.
+- `git log upstream/main..main` is the exact list of our commits.
 - A weekly GitHub check opens an issue when upstream publishes a release, and says whether it merges cleanly.
 - The check never merges by itself: our KX11 fixes need a review and a car test.
 - New code goes into its own files where possible, so upstream merges stay small.

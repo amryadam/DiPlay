@@ -19,6 +19,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Accept only commits that are on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main ||
+            { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
       - name: Read the version from the tag
         id: version
         run: |
