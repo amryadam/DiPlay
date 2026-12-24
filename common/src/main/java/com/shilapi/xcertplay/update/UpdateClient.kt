@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.update
 
+import com.shilapi.xcertplay.host.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -9,8 +10,15 @@ import java.net.URL
 import java.net.URLConnection
 
 internal object UpdateClient {
-    internal const val RELEASES_URL =
-        "https://api.github.com/repos/shihabal3amri/DiPlay/releases?per_page=3"
+    /**
+     * Whether in-app update checks, background scheduling, downloads, and update UI are active.
+     *
+     * Only a build that names its own repository has them: upstream releases are signed with a different
+     * key and do not include the Monjaro changes. See DIPLAY_UPDATE_REPOSITORY in common/build.gradle.kts.
+     */
+    internal val UPDATES_AVAILABLE: Boolean = BuildConfig.UPDATE_REPOSITORY.isNotEmpty()
+    internal val RELEASES_URL: String =
+        "https://api.github.com/repos/${BuildConfig.UPDATE_REPOSITORY}/releases?per_page=3"
     private const val CONNECT_TIMEOUT_MILLIS = 10_000
     private const val READ_TIMEOUT_MILLIS = 30_000
     // Far above the release APKs (under 20 MB at v0.2.21). It stops a body that never ends.
@@ -23,7 +31,9 @@ internal object UpdateClient {
         accept: String?,
         userAgent: String,
         openConnection: (URL) -> URLConnection = { it.openConnection() },
+        updatesAvailable: Boolean = UPDATES_AVAILABLE,
     ): String {
+        if (!updatesAvailable) throw IOException("In-app updates are disabled in this build")
         val connection = openConnection(URL(url)) as? HttpURLConnection
             ?: throw IOException("Request to $url did not open an HTTP connection")
         try {
@@ -47,8 +57,10 @@ internal object UpdateClient {
         url: String,
         destination: File,
         openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+        updatesAvailable: Boolean = UPDATES_AVAILABLE,
         onProgress: (Long, Long?) -> Unit,
     ) {
+        if (!updatesAvailable) throw IOException("In-app updates are disabled in this build")
         destination.parentFile?.mkdirs()
         val connection = openConnection(URL(url))
         try {

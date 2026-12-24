@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">السماح بالظهور فوق التطبيقات الأخرى</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">خريطة لوحة العدادات / HUD تُرسم فوق التطبيقات الأخرى. اسمح لـ DiPlay بالظهور فوق التطبيقات ليظهر العرض ويبقى فوق الكاميرا أو التطبيقات الأخرى.</string>
+    <string name="settings_monjaro_cluster_map_target">عرض الخريطة على</string>
+    <string name="settings_monjaro_cluster_map_target_driver">شاشة السائق</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">يُطبَّق عند الاتصال التالي.</string>
+    <string name="settings_monjaro_hide_cards">إخفاء البطاقات</string>
+    <string name="settings_monjaro_hide_cards_description">يُخرج بطاقات المنعطف والرحلة من خريطة شاشة السائق. يُطبَّق عند الاتصال التالي.</string>
+    <string name="settings_monjaro_hud_map_width">نافذة HUD: العرض</string>
+    <string name="settings_monjaro_hud_map_height">نافذة HUD: الارتفاع</string>
+    <string name="settings_monjaro_hud_map_x">نافذة HUD: الإزاحة من اليسار</string>
+    <string name="settings_monjaro_hud_map_y">نافذة HUD: الإزاحة من الأعلى</string>
+    <string name="settings_monjaro_hud_map_zoom">تكبير HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">صورة HUD: إزاحة يمين/يسار</string>
+    <string name="settings_monjaro_hud_map_pan_y">صورة HUD: إزاحة أعلى/أسفل</string>
+    <string name="settings_monjaro_hud_map_soft">صورة HUD: تلاشي الحواف</string>
+    <string name="settings_monjaro_hud_map_fit">صورة HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">ملء النافذة (قص الأطراف)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">احتواء (الصورة كاملة)</string>
+    <string name="settings_monjaro_hud_map_reset">إعادة نافذة HUD للافتراضي</string>
+</resources>

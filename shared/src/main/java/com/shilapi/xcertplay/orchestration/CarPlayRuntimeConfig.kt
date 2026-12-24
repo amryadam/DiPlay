@@ -78,6 +78,8 @@ class CarPlayRuntimeConfig(
     val existingWifiPassphrase: String = "",
     /** Interface override for units whose station LAN runs on an interface Android does not report as Wi-Fi, e.g. a USB NIC on eth1. */
     val existingWifiInterface: String? = null,
+    /** Keep wireless CarPlay on IPv4 only, skipping IPv6 family selection and failure flips. */
+    val wirelessIpv4Only: Boolean = false,
 ) {
     init {
         require(iphoneDevices.all { it.vendorId == APPLE_VENDOR_ID }) {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">다른 앱 위에 표시 허용</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">대시보드/HUD 지도는 다른 앱 위에 그려집니다. 지도가 표시되고 카메라나 다른 앱 위에서도 유지되도록 DiPlay가 다른 앱 위에 표시되게 허용하세요.</string>
+    <string name="settings_monjaro_cluster_map_target">지도 표시 위치</string>
+    <string name="settings_monjaro_cluster_map_target_driver">운전석 화면</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">다음 연결부터 적용됩니다.</string>
+    <string name="settings_monjaro_hide_cards">카드 숨기기</string>
+    <string name="settings_monjaro_hide_cards_description">운전석 화면 지도에서 회전 및 주행 카드를 제외합니다. 다음 연결부터 적용됩니다.</string>
+    <string name="settings_monjaro_hud_map_width">HUD 창: 너비</string>
+    <string name="settings_monjaro_hud_map_height">HUD 창: 높이</string>
+    <string name="settings_monjaro_hud_map_x">HUD 창: 왼쪽 오프셋</string>
+    <string name="settings_monjaro_hud_map_y">HUD 창: 위쪽 오프셋</string>
+    <string name="settings_monjaro_hud_map_zoom">HUD 확대</string>
+    <string name="settings_monjaro_hud_map_pan_x">HUD 화면: 좌우 이동</string>
+    <string name="settings_monjaro_hud_map_pan_y">HUD 화면: 상하 이동</string>
+    <string name="settings_monjaro_hud_map_soft">HUD 화면: 가장자리 부드럽게</string>
+    <string name="settings_monjaro_hud_map_fit">HUD 화면</string>
+    <string name="settings_monjaro_hud_map_fit_fill">채우기(가장자리 자르기)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">맞춤(전체 화면)</string>
+    <string name="settings_monjaro_hud_map_reset">HUD 창 초기화</string>
+</resources>

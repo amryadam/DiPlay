@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">التحديث جاهز</string>
+    <string name="settings_update_checks_every_six_hours">يتحقق DiPlay من GitHub عن إصدار جديد كل ست ساعات ويعرضه في الشاشة الرئيسية.</string>
+    <string name="settings_update_auto_download">تنزيل التحديثات تلقائيًا</string>
+    <string name="settings_update_auto_download_description">ينزّل DiPlay الإصدار الجديد تلقائيًا، بحجم 20 ميغابايت تقريبًا. لا يتم تثبيته إلا عند النقر على تثبيت.</string>
+</resources>

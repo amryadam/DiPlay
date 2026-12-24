@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">Actualización lista</string>
+    <string name="settings_update_checks_every_six_hours">DiPlay busca una versión nueva en GitHub cada seis horas y la muestra en la pantalla de inicio.</string>
+    <string name="settings_update_auto_download">Descargar actualizaciones automáticamente</string>
+    <string name="settings_update_auto_download_description">DiPlay descarga por sí solo la versión nueva, unos 20 MB. Solo se instala cuando tocas Instalar.</string>
+</resources>

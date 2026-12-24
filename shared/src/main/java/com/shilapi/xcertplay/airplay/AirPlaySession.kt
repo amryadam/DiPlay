@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.airplay
 import android.util.Log
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -140,7 +141,6 @@ class AirPlaySession(
     private var eventSocket: Socket? = null
     private var eventCipher: ControlCipher? = null
     private var eventCseq = 0
-    private var pendingNightMode: Boolean? = null
     private val firstTouchSendLogged = AtomicBoolean(false)
     private val touchSendFailureLogged = AtomicBoolean(false)
     // Only the controller's single touch thread calls sendTouch.
@@ -149,6 +149,17 @@ class AirPlaySession(
     private var keepAliveSocket: DatagramSocket? = null
     private var keepAliveThread: Thread? = null
     private val eventWriteLock = Any()
+    private val nightMode = NightModeController(
+        lock = eventWriteLock,
+        delayMillis = CLUSTER_THEME_REFRESH_MILLIS,
+        isClosed = closed::get,
+        sendCommand = { night ->
+            sendCommandLocked(
+                linkedMapOf("type" to "setNightMode", "params" to linkedMapOf("nightMode" to night)),
+            )
+        },
+        log = { message -> debugLog(message) },
+    )
     private val eventThreads = CopyOnWriteArrayList<Thread>()
 
     val host: String = socket.inetAddress?.hostAddress ?: ""
@@ -199,6 +210,7 @@ class AirPlaySession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        nightMode.close()
         videoControlStreamIds = emptySet()
         mainScreenToken = null
         clearClusterContent()
@@ -292,6 +304,7 @@ class AirPlaySession(
         val uiSent = sendCommand(mapOf("type" to "showUI", "params" to mapOf("uuid" to uuid, "url" to url)))
         val sent = uiSent && clusterStream == content.stream && !closed.get() &&
             sendCommand(mapOf("type" to "forceKeyFrame", "params" to mapOf("uuid" to uuid)))
+        if (sent && MonjaroHeadUnit.detected) refreshNightModeForCluster()
         return synchronized(clusterContentLock) {
             val current = clusterContent ?: return false
             if (closed.get() || current.stream != content.stream || clusterStream != content.stream) {
@@ -481,19 +494,9 @@ class AirPlaySession(
         }
     }
 
-    fun setNightMode(night: Boolean): Boolean = synchronized(eventWriteLock) {
-        pendingNightMode = night
-        sendPendingNightModeLocked()
-    }
+    fun setNightMode(night: Boolean): Boolean = nightMode.setNightMode(night)
 
-    private fun sendPendingNightModeLocked(): Boolean {
-        val night = pendingNightMode ?: return true
-        val sent = sendCommandLocked(
-            linkedMapOf("type" to "setNightMode", "params" to linkedMapOf("nightMode" to night)),
-        )
-        if (sent) pendingNightMode = null
-        return sent
-    }
+    internal fun refreshNightModeForCluster() = nightMode.refreshForCluster()
 
     private fun sendHidReport(uid: Int, report: ByteArray): Boolean =
         sendCommand(
@@ -1082,7 +1085,7 @@ class AirPlaySession(
             )
             eventCipher = ControlCipher(readKey, writeKey)
             synchronized(eventWriteLock) {
-                sendPendingNightModeLocked()
+                nightMode.flushPendingLocked()
             }
             val videoDelivery = videoPlaybackAvailability.setEventReady(true)
             debugLog("airplay video event ready availability=$videoDelivery")
@@ -1185,6 +1188,7 @@ class AirPlaySession(
         const val ZOOM_DIRECTION_IN = 0
         const val ZOOM_DIRECTION_OUT = 1
         const val EVENT_READY_POLL_MILLIS = 25L
+        const val CLUSTER_THEME_REFRESH_MILLIS = 300L
         const val EVENT_CONNECTION_MISSING_MILLIS = 10_000L
         const val NANOS_PER_MILLISECOND = 1_000_000L
     }

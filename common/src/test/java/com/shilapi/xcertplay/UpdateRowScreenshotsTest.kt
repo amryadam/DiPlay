@@ -46,6 +46,7 @@ class UpdateRowScreenshotsTest {
 
     @Test fun updateRowFitsLargeFontsInCompactFullAndRtlLayouts() {
         val activity = Robolectric.buildActivity(DiPlayActivity::class.java).get()
+        activity.updatesAvailable = true
         // Match mobile's manifest; this library's test manifest does not declare RTL support.
         activity.applicationInfo.flags = activity.applicationInfo.flags or ApplicationInfo.FLAG_SUPPORTS_RTL
         activity.setTheme(android.R.style.Theme_Material_NoActionBar)

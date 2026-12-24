@@ -3,6 +3,7 @@ package com.shilapi.xcertplay
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.provider.Settings
 import com.shilapi.xcertplay.airplay.AirPlayDisplaySettings
 import com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis
 import com.shilapi.xcertplay.airplay.CarPlayDisplayScale
@@ -18,6 +19,8 @@ import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.MfiTarget
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
+import com.shilapi.xcertplay.network.WifiScanPauseSetting
 import com.shilapi.xcertplay.network.WifiP2pChannels
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
@@ -58,7 +61,7 @@ object AirPlayPersistence {
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
     private const val KEY_WIFI_P2P_PREFERRED_CHANNEL = "wifi_p2p_preferred_channel"
     /** Read by CarPlayController in the shared module under the same name. */
-    const val KEY_WIFI_DIRECT_SCAN_PAUSE = "wifi_direct_scan_pause"
+    const val KEY_WIFI_DIRECT_SCAN_PAUSE = WifiScanPauseSetting.KEY
     private const val KEY_WIRELESS_OFFER_ALL_ADDRESSES = "wireless_offer_all_addresses"
     private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
     private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
@@ -70,6 +73,7 @@ object AirPlayPersistence {
     private const val KEY_MANUFACTURER = "manufacturer"
     private const val KEY_MODEL = "model"
     private const val KEY_OEM_LABEL = "oem_label"
+    private const val KEY_OEM_LABEL_CHECKED = "oem_label_monjaro_checked"
     private const val KEY_CAR_BRAND = "car_brand_badge"
     private const val KEY_APP_APPEARANCE = "app_appearance"
     private const val KEY_CARPLAY_NIGHT_MODE = "carplay_night_mode"
@@ -89,6 +93,9 @@ object AirPlayPersistence {
     private const val KEY_CAR_BLUETOOTH_MUSIC_FOCUS = "car_bluetooth_music_focus"
     /** Read by CarPlayController under the same name. */
     private const val KEY_CAR_MUSIC_LINK_DROP = "car_music_link_drop"
+    /** Read by CarPlayController under the same name. */
+    private const val KEY_CAR_CALL_LINK_DROP = "car_call_link_drop"
+    private const val KEY_MONJARO_CALL_MODE = "monjaro_call_mode"
     private const val KEY_CALL_ECHO_CANCELLATION = "call_echo_cancellation"
     private const val KEY_CALL_VOICE_FILTER = "call_voice_filter"
     private const val KEY_CALL_SPEAKERPHONE = "call_speakerphone"
@@ -479,9 +486,17 @@ object AirPlayPersistence {
             .putInt(KEY_WIFI_P2P_PREFERRED_CHANNEL, channel).apply()
     }
 
-    /** Wi-Fi Direct: pause the car's own Wi-Fi search while CarPlay runs (on by default, needs ADB). */
-    fun loadWifiDirectScanPause(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_WIFI_DIRECT_SCAN_PAUSE, true)
+    /**
+     * Pause the car's own Wi-Fi search while CarPlay runs (needs ADB). What applies in [mode]: on by default,
+     * but off beside the car hotspot on the Monjaro KX11 (see [WifiScanPauseSetting]).
+     */
+    fun loadWifiDirectScanPause(
+        context: Context,
+        mode: WirelessHotspotMode = loadWirelessHotspotMode(context),
+    ): Boolean = WifiScanPauseSetting.enabled(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE),
+        carHotspot = mode == WirelessHotspotMode.MANUAL,
+    )
 
     fun saveWifiDirectScanPause(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -709,20 +724,39 @@ object AirPlayPersistence {
             .apply()
     }
 
-    fun loadOemLabel(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_OEM_LABEL, DEFAULT_OEM_LABEL)
+    fun defaultOemLabel(monjaro: Boolean = MonjaroHeadUnit.detected): String =
+        if (monjaro) "GEELY" else DEFAULT_OEM_LABEL
+
+    fun loadOemLabel(context: Context): String {
+        val default = defaultOemLabel()
+        if (MonjaroHeadUnit.detected) dropInheritedBydLabel(context)
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_OEM_LABEL, default)
             // iOS hides the car icon without a label.
-            .orEmpty().ifBlank { DEFAULT_OEM_LABEL }
+            .orEmpty().ifBlank { default }
+    }
+
+    /**
+     * Earlier builds stored their default "BYD" with every save of the CarPlay menu, so on the KX11 it is no
+     * choice of the driver's. Dropped once; a "BYD" saved after that stays.
+     */
+    private fun dropInheritedBydLabel(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_OEM_LABEL_CHECKED, false)) return
+        val edit = prefs.edit().putBoolean(KEY_OEM_LABEL_CHECKED, true)
+        if (prefs.getString(KEY_OEM_LABEL, null) == DEFAULT_OEM_LABEL) edit.remove(KEY_OEM_LABEL)
+        edit.apply()
+    }
 
     fun saveOemLabel(context: Context, oemLabel: String) {
+        if (MonjaroHeadUnit.detected) dropInheritedBydLabel(context)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_OEM_LABEL, oemLabel)
             .apply()
     }
 
     /**
-     * BYD-series badge preset shown in CarPlay: "default" uses the packaged BYD icon, any other value
+     * Car-brand badge preset shown in CarPlay: "default" uses the car's own brand, any other value
      * maps to a matching res/raw icon. A custom gallery image (see [loadCustomAirPlayIconFile]) still
      * takes priority over this preset.
      */
@@ -747,9 +781,11 @@ object AirPlayPersistence {
             .putInt(KEY_AMBIENT_LUX_THRESHOLD, threshold.lux).apply()
     }
 
-    fun loadAppAppearance(context: Context): AppAppearance = AppAppearance.fromKey(
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_APP_APPEARANCE, null),
-    )
+    /** Dark until the driver chooses; the Monjaro KX11 follows the car's day and night instead. */
+    fun loadAppAppearance(context: Context): AppAppearance =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_APP_APPEARANCE, null)
+            ?.let(AppAppearance::fromKey)
+            ?: if (MonjaroHeadUnit.detected) AppAppearance.AUTO else AppAppearance.DARK
 
     fun saveAppAppearance(context: Context, appearance: AppAppearance) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -883,10 +919,28 @@ object AirPlayPersistence {
 
     /** Drop the car's own Bluetooth music link to the session's iPhone while CarPlay runs (#1343); applies at reconnect. */
     fun loadCarMusicLinkDrop(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CAR_MUSIC_LINK_DROP, false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CAR_MUSIC_LINK_DROP, MonjaroHeadUnit.detected)
 
     fun saveCarMusicLinkDrop(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_MUSIC_LINK_DROP, enabled).apply()
+    }
+
+    /** Drop the car's own Bluetooth phone (HFP client) link while CarPlay runs: Monjaro KX11 only, on by default. */
+    fun loadCarCallLinkDrop(context: Context): Boolean = MonjaroHeadUnit.detected &&
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CAR_CALL_LINK_DROP, true)
+
+    fun saveCarCallLinkDrop(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_CALL_LINK_DROP, enabled).apply()
+    }
+
+    /** Experimental Monjaro KX11 CarPlay call focus, playback route and cabin call microphone; off by default. */
+    fun loadMonjaroCallMode(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MONJARO_CALL_MODE, false)
+
+    fun saveMonjaroCallMode(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_MONJARO_CALL_MODE, enabled).apply()
     }
 
     fun loadSmoothVideo(context: Context): Boolean =
@@ -1101,9 +1155,11 @@ object AirPlayPersistence {
     }
 
     fun loadClusterMapEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CLUSTER_MAP, false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CLUSTER_MAP, false) &&
+            (!MonjaroClusterMap.active(context) || Settings.canDrawOverlays(context))
 
-    fun loadAdbClusterEnabled(context: Context): Boolean = loadClusterMapEnabled(context) &&
+    fun loadAdbClusterEnabled(context: Context): Boolean = !MonjaroClusterMap.active(context) &&
+        loadClusterMapEnabled(context) &&
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ADB_CLUSTER_ACTIVITY, false)
 
     fun saveAdbClusterEnabled(context: Context, enabled: Boolean) {
@@ -1118,7 +1174,8 @@ object AirPlayPersistence {
     fun loadDiLink4ClusterRouteEnabled(context: Context): Boolean =
         loadAdbClusterEnabled(context) || loadLegacyClusterEnabled(context)
 
-    fun loadLegacyClusterEnabled(context: Context): Boolean = loadClusterMapEnabled(context) &&
+    fun loadLegacyClusterEnabled(context: Context): Boolean = !MonjaroClusterMap.active(context) &&
+        loadClusterMapEnabled(context) &&
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("platform21_cluster_enabled", false)
 
     fun saveLegacyClusterEnabled(context: Context, enabled: Boolean) {
@@ -1264,7 +1321,8 @@ object AirPlayPersistence {
     fun loadClusterContent(context: Context): CarPlayClusterDisplay.Content =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CLUSTER_CONTENT, null)
             ?.let { name -> CarPlayClusterDisplay.Content.entries.firstOrNull { it.name == name } }
-            ?: if (AdbClusterRouter.enabled(context) && !loadLegacyClusterEnabled(context)) CarPlayClusterDisplay.Content.INSTRUMENTS else CarPlayClusterDisplay.Content.MAP
+            ?: if (AdbClusterRouter.enabled(context) && !loadLegacyClusterEnabled(context)) CarPlayClusterDisplay.Content.INSTRUMENTS
+            else MonjaroClusterMap.clusterContent(context, CarPlayClusterDisplay.Content.MAP)
 
     fun saveClusterContent(context: Context, content: CarPlayClusterDisplay.Content) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CLUSTER_CONTENT, content.name).apply()
@@ -1347,8 +1405,9 @@ object AirPlayPersistence {
             return ClusterTurnCardOverlay.snap(prefs.getInt(KEY_CLUSTER_MARKER_Y_PERCENT, 45), CarPlayClusterDisplay.markerYPercents)
         }
         val step = prefs.getInt(KEY_CLUSTER_MARKER_Y, 0)
+        val base = if (MonjaroClusterMap.active(context)) 95 else 45
         return ClusterTurnCardOverlay.snap(
-            45 + step * CarPlayClusterDisplay.MARKER_STEP_PERCENT,
+            base + step * CarPlayClusterDisplay.MARKER_STEP_PERCENT,
             CarPlayClusterDisplay.markerYPercents,
         )
     }
@@ -1541,8 +1600,9 @@ object AirPlayPersistence {
         overlaySettingsListener?.invoke()
     }
 
-    fun loadClusterMapScalePercent(context: Context): Int = CarPlayClusterDisplay.STREAM_SCALE_PERCENT.let { default ->
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_CLUSTER_MAP_SCALE, default)
+    fun loadClusterMapScalePercent(context: Context): Int {
+        val default = if (MonjaroClusterMap.active(context)) 100 else CarPlayClusterDisplay.STREAM_SCALE_PERCENT
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_CLUSTER_MAP_SCALE, default)
             .takeIf { it in CarPlayClusterDisplay.scalePresets } ?: default
     }
 

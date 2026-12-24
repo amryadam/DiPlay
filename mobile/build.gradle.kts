@@ -58,6 +58,17 @@ android {
     }
 }
 
+// Monjaro releases count their own builds on top of the upstream version: 0.2.23 (42) becomes
+// 0.2.23-monjaro.5 (42005). Upstream's two lines above stay untouched, so upstream merges stay clean.
+providers.environmentVariable("DIPLAY_BUILD_NUMBER").orNull?.takeIf { it.isNotEmpty() }?.let { value ->
+    val build = value.toIntOrNull()?.takeIf { it in 1..999 }
+        ?: error("DIPLAY_BUILD_NUMBER must be a number from 1 to 999")
+    android.defaultConfig {
+        versionCode = checkNotNull(versionCode) * 1000 + build
+        versionName = "$versionName-monjaro.$build"
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(project(":common"))

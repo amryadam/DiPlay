@@ -1,6 +1,9 @@
 package com.shilapi.xcertplay.media
 
+import com.shilapi.xcertplay.airplay.AudioCodecKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaAudioBufferTest {
@@ -114,5 +117,172 @@ class MediaAudioBufferTest {
         assertEquals(98_000, MediaAudioBuffer.startBytesFor(192_000, 100_000, 2_048 - 48))
         assertEquals(57_600, MediaAudioBuffer.startBytesFor(57_600, 134_400, 2_048))
         assertEquals(57_600, MediaAudioBuffer.startBytesFor(57_600, 0, 2_048))
+    }
+
+    @Test
+    fun `only OPUS calls and Siri get voice loss buffering when recovery is enabled`() {
+        assertTrue(MediaAudioBuffer.voiceLossBuffering(true, "telephony", AudioCodecKind.OPUS))
+        assertTrue(MediaAudioBuffer.voiceLossBuffering(true, "speechrecognition", AudioCodecKind.OPUS))
+
+        // Other codecs never use voice-loss buffering even for voice streams.
+        for (codec in listOf(AudioCodecKind.LPCM, AudioCodecKind.AAC_LC)) {
+            assertFalse(MediaAudioBuffer.voiceLossBuffering(true, "telephony", codec))
+            assertFalse(MediaAudioBuffer.voiceLossBuffering(true, "speechrecognition", codec))
+        }
+
+        // Non-voice audio types never use voice-loss buffering even when encoded with OPUS.
+        for (audioType in listOf("media", "default", "alert", "compatibility")) {
+            assertFalse(MediaAudioBuffer.voiceLossBuffering(true, audioType, AudioCodecKind.OPUS))
+        }
+
+        // With recovery off (other cars and default setting), nothing gets voice-loss buffering.
+        for (codec in listOf(AudioCodecKind.OPUS, AudioCodecKind.LPCM, AudioCodecKind.AAC_LC)) {
+            for (audioType in listOf("telephony", "speechrecognition", "media", "default")) {
+                assertFalse(MediaAudioBuffer.voiceLossBuffering(false, audioType, codec))
+            }
+        }
+    }
+
+    @Test
+    fun `voice reserve keeps 120 ms for wireless calls, gives 100 ms to Siri, and leaves values unchanged when off`() {
+        val wirelessCall = MediaAudioBuffer.callMillis(wireless = true)
+        assertEquals(120, wirelessCall)
+        assertEquals(100, MediaAudioBuffer.VOICE_LOSS_RESERVE_MILLIS)
+
+        // Calls keep upstream's 120 ms wireless reserve (never lowered to 100 ms), and raise smaller reserves to 100 ms.
+        assertEquals(120, MediaAudioBuffer.voiceReserveMillis("telephony", wirelessCall, voiceLossBuffered = true))
+        assertEquals(100, MediaAudioBuffer.voiceReserveMillis("telephony", 0, voiceLossBuffered = true))
+        assertEquals(100, MediaAudioBuffer.voiceReserveMillis("telephony", 60, voiceLossBuffered = true))
+
+        // Siri gets 100 ms with voice loss buffering, independent of the call reserve.
+        assertEquals(100, MediaAudioBuffer.voiceReserveMillis("speechrecognition", wirelessCall, voiceLossBuffered = true))
+        assertEquals(100, MediaAudioBuffer.voiceReserveMillis("speechrecognition", 0, voiceLossBuffered = true))
+
+        // When off, existing behaviour is unchanged.
+        assertEquals(120, MediaAudioBuffer.voiceReserveMillis("telephony", wirelessCall, voiceLossBuffered = false))
+        assertEquals(0, MediaAudioBuffer.voiceReserveMillis("telephony", 0, voiceLossBuffered = false))
+        assertEquals(0, MediaAudioBuffer.voiceReserveMillis("telephony", -10, voiceLossBuffered = false))
+        assertEquals(0, MediaAudioBuffer.voiceReserveMillis("speechrecognition", wirelessCall, voiceLossBuffered = false))
+
+        for (audioType in listOf("media", "default", "alert")) {
+            assertEquals(0, MediaAudioBuffer.voiceReserveMillis(audioType, wirelessCall, voiceLossBuffered = true))
+            assertEquals(0, MediaAudioBuffer.voiceReserveMillis(audioType, wirelessCall, voiceLossBuffered = false))
+        }
+    }
+
+    @Test
+    fun `Siri with voice loss buffering plans 100 ms start plus headroom at 48 kHz mono and 24 kHz`() {
+        val siriReserve = MediaAudioBuffer.voiceReserveMillis(
+            audioType = "speechrecognition",
+            callBufferMillis = MediaAudioBuffer.WIRELESS_CALL_MILLIS,
+            voiceLossBuffered = true,
+        )
+        assertEquals(100, siriReserve)
+
+        // 48 kHz mono 16-bit = 96 bytes/ms -> 100 ms start = 9 600 bytes, 300 ms track = 28 800 bytes.
+        val plan48kMono = MediaAudioBuffer.plan(
+            isMedia = false,
+            sampleRate = 48_000,
+            channels = 1,
+            minBufferBytes = 3_840,
+            mediaMillis = 1000,
+            callMillis = siriReserve,
+        )
+        assertEquals(9_600, plan48kMono.startBytes)
+        assertEquals(28_800, plan48kMono.trackBufferBytes)
+
+        // 24 kHz mono 16-bit = 48 bytes/ms -> 100 ms start = 4 800 bytes; 300 ms (14 400) floors at 16 KiB.
+        val plan24kMono = MediaAudioBuffer.plan(
+            isMedia = false,
+            sampleRate = 24_000,
+            channels = 1,
+            minBufferBytes = 1_920,
+            mediaMillis = 1000,
+            callMillis = siriReserve,
+        )
+        assertEquals(4_800, plan24kMono.startBytes)
+        assertEquals(16 * 1024, plan24kMono.trackBufferBytes)
+
+        // 24 kHz stereo 16-bit = 96 bytes/ms -> 100 ms start = 9 600 bytes, 300 ms track = 28 800 bytes.
+        val plan24kStereo = MediaAudioBuffer.plan(
+            isMedia = false,
+            sampleRate = 24_000,
+            channels = 2,
+            minBufferBytes = 3_840,
+            mediaMillis = 1000,
+            callMillis = siriReserve,
+        )
+        assertEquals(9_600, plan24kStereo.startBytes)
+        assertEquals(28_800, plan24kStereo.trackBufferBytes)
+
+        // Without voice loss buffering, Siri keeps the low-latency floor.
+        val lowLatencySiri = MediaAudioBuffer.plan(
+            isMedia = false,
+            sampleRate = 48_000,
+            channels = 1,
+            minBufferBytes = 3_840,
+            mediaMillis = 1000,
+            callMillis = MediaAudioBuffer.voiceReserveMillis(
+                audioType = "speechrecognition",
+                callBufferMillis = MediaAudioBuffer.WIRELESS_CALL_MILLIS,
+                voiceLossBuffered = false,
+            ),
+        )
+        assertEquals(4 * 1024, lowLatencySiri.startBytes)
+        assertEquals(16 * 1024, lowLatencySiri.trackBufferBytes)
+    }
+
+    @Test
+    fun `rebuffers enables underrun rebuffering for media and voice-loss-buffered streams only`() {
+        assertTrue(MediaAudioBuffer.rebuffers(isMedia = true, voiceLossBuffered = false))
+        assertTrue(MediaAudioBuffer.rebuffers(isMedia = true, voiceLossBuffered = true))
+        assertTrue(MediaAudioBuffer.rebuffers(isMedia = false, voiceLossBuffered = true))
+        assertFalse(MediaAudioBuffer.rebuffers(isMedia = false, voiceLossBuffered = false))
+    }
+
+    @Test
+    fun `starved voice stream rebuffers with voice loss buffering and not without it`() {
+        // 48 kHz mono 16-bit voice stream: frameBytes = 2, 100 ms start = 9 600 bytes, floor = 4 800 bytes.
+        val startBytes = 9_600
+        val floorBytes = startBytes / 2L
+
+        val buffered = AudioBufferProgress(frameBytes = 2)
+        buffered.written(startBytes)
+        // 1 000 frames played (2 000 bytes) leaves 7 600 bytes queued > 4 800 floor: still playing.
+        assertFalse(
+            buffered.shouldRebuffer(
+                MediaAudioBuffer.rebuffers(isMedia = false, voiceLossBuffered = true),
+                playing = true,
+                underrunSinceStart = true,
+                compressedQueueEmpty = true,
+                rawHead = 1_000,
+                floorBytes = floorBytes,
+            ),
+        )
+        // 4 000 frames played (8 000 bytes) leaves 1 600 bytes queued <= 4 800 floor: rebuffers.
+        assertTrue(
+            buffered.shouldRebuffer(
+                MediaAudioBuffer.rebuffers(isMedia = false, voiceLossBuffered = true),
+                playing = true,
+                underrunSinceStart = true,
+                compressedQueueEmpty = true,
+                rawHead = 4_000,
+                floorBytes = floorBytes,
+            ),
+        )
+
+        // Same starved voice stream without voice loss buffering does not rebuffer.
+        val unbuffered = AudioBufferProgress(frameBytes = 2)
+        unbuffered.written(startBytes)
+        assertFalse(
+            unbuffered.shouldRebuffer(
+                MediaAudioBuffer.rebuffers(isMedia = false, voiceLossBuffered = false),
+                playing = true,
+                underrunSinceStart = true,
+                compressedQueueEmpty = true,
+                rawHead = 4_000,
+                floorBytes = floorBytes,
+            ),
+        )
     }
 }

@@ -34,11 +34,18 @@ data class AudioFormat(
 class AudioStream(
     private val key: ByteArray,
     private val streamType: Int = -1,
+    /** Drops late packets and reports lost ones, for wireless calls and Siri. */
+    lossRecovery: Boolean,
     private val onDiagnostic: (String) -> Unit = {},
 ) : Closeable {
+    constructor(key: ByteArray, streamType: Int = -1, onDiagnostic: (String) -> Unit = {}) :
+        this(key, streamType, false, onDiagnostic)
+
     interface Listener {
         fun onStarted(firstSample: Int) {}
         fun onRtp(rtp: ByteArray, sample: Int) {}
+        /** An RTP packet preceded by [lostBefore] missing packets by sequence number (voice loss recovery). */
+        fun onRtp(rtp: ByteArray, sample: Int, lostBefore: Int) = onRtp(rtp, sample)
         fun onPacket(
             wire: ByteArray,
             rtp: ByteArray?,
@@ -51,11 +58,12 @@ class AudioStream(
     private val receivedPackets = AtomicInteger()
     private val decryptedPackets = AtomicInteger()
     private val authenticationFailures = AtomicInteger()
+    private val sequenceTracker = if (lossRecovery) VoiceRtpSequenceTracker() else null
     private var dataSocket: DatagramSocket? = null
     private var controlSocket: DatagramSocket? = null
     private var dataThread: Thread? = null
     private var controlThread: Thread? = null
-    private var started = false
+    @Volatile private var started = false
 
     fun listen(listener: Listener): Pair<Int, Int> {
         val data = bindAnyPort()
@@ -174,14 +182,40 @@ class AudioStream(
                     )
                 }
                 listener.onPacket(wire, rtp, sample, null)
-                if (!started) {
-                    started = true
-                    listener.onStarted(sample)
-                }
-                listener.onRtp(rtp, sample)
+                deliverRtp(rtp, sample, listener)
                 stats.processed()
             }
         } finally { stats.flush(ended = true) }
+    }
+
+    internal fun deliverRtp(rtp: ByteArray, sample: Int, listener: Listener) {
+        val tracker = sequenceTracker
+        if (tracker == null) {
+            deliver(rtp, sample, lostBefore = 0, listener = listener)
+            return
+        }
+        val sequence = VoiceRtpSequenceTracker.rtpSequence(rtp)
+        if (sequence == null) {
+            deliver(rtp, sample, lostBefore = 0, listener = listener)
+            return
+        }
+        synchronized(tracker) {
+            when (val decision = tracker.observe(sequence)) {
+                VoiceRtpSequenceTracker.Decision.Late -> return
+                is VoiceRtpSequenceTracker.Decision.Deliver -> {
+                    deliver(rtp, sample, decision.lost, listener)
+                    tracker.statsLineIfDue(streamType, System.nanoTime())?.let(onDiagnostic)
+                }
+            }
+        }
+    }
+
+    private fun deliver(rtp: ByteArray, sample: Int, lostBefore: Int, listener: Listener) {
+        if (!started) {
+            started = true
+            listener.onStarted(sample)
+        }
+        listener.onRtp(rtp, sample, lostBefore)
     }
 
     private fun runControl(socket: DatagramSocket) {

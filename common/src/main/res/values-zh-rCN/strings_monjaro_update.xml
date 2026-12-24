@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">更新已就绪</string>
+    <string name="settings_update_checks_every_six_hours">DiPlay 每六小时在 GitHub 上检查一次新版本，并显示在主屏幕上。</string>
+    <string name="settings_update_auto_download">自动下载更新</string>
+    <string name="settings_update_auto_download_description">DiPlay 会自动下载新版本，约 20 MB。只有点击“安装”后才会安装。</string>
+</resources>

@@ -40,6 +40,7 @@ import com.shilapi.xcertplay.airplay.VideoResourceStore
 import com.shilapi.xcertplay.airplay.spoolVideoResource
 import com.shilapi.xcertplay.airplay.VideoPlaybackDelivery
 import com.shilapi.xcertplay.hud.BydBluetoothSuspend
+import com.shilapi.xcertplay.hud.CarCallLinkDrop
 import com.shilapi.xcertplay.hud.CarMusicLinkDrop
 import com.shilapi.xcertplay.hud.BydNavigationOutputs
 import com.shilapi.xcertplay.iap2.session.Iap2Session
@@ -52,12 +53,14 @@ import com.shilapi.xcertplay.network.diagnosticSummary
 import com.shilapi.xcertplay.network.CarPlayVpnService
 import com.shilapi.xcertplay.network.LocalOnlyHotspotManager
 import com.shilapi.xcertplay.network.ManualHotspotManager
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 import com.shilapi.xcertplay.network.ExistingWifiManager
 import com.shilapi.xcertplay.network.HotspotAddressPolicy
 import com.shilapi.xcertplay.network.HotspotAddressRecovery
 import com.shilapi.xcertplay.network.ProvenAddressFamily
 import com.shilapi.xcertplay.network.WifiP2pGroupManager
 import com.shilapi.xcertplay.network.WifiScanPause
+import com.shilapi.xcertplay.network.WifiScanPauseSetting
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotManager
@@ -472,7 +475,11 @@ class CarPlayController(
             }
             // Settings → Advanced → Video and audio (#1343).
             CarMusicLinkDrop.start(appContext, this@CarPlayController,
-                enabled = btPrefs.getBoolean("car_music_link_drop", false),
+                enabled = carMusicLinkDropEnabled(btPrefs),
+                carBluetoothAudio = airPlayConfig.disableAudioOutput, address = sessionIphone,
+                stillActive = { !closed && activeSession === session && !session.isClosed }) { debugLog(it) }
+            CarCallLinkDrop.start(appContext, this@CarPlayController,
+                enabled = carCallLinkDropEnabled(btPrefs),
                 carBluetoothAudio = airPlayConfig.disableAudioOutput, address = sessionIphone,
                 stillActive = { !closed && activeSession === session && !session.isClosed }) { debugLog(it) }
             if (replacement) restoreDashboardContent(session)
@@ -504,6 +511,7 @@ class CarPlayController(
                 BydBluetoothSuspend.resume(appContext, this@CarPlayController) { debugLog(it) }
                 // Marked as connection diagnostics: the restore lands after the session, and the report keeps those.
                 CarMusicLinkDrop.stop(appContext, this@CarPlayController) { connectionDiagnostic(it) }
+                CarCallLinkDrop.stop(appContext, this@CarPlayController) { connectionDiagnostic(it) }
                 com.shilapi.xcertplay.glance.CarPlayGlance.setConnected(false)
                 videoListener?.onVideoSessionEnded()
                 synchronized(playbackStatus) {
@@ -918,6 +926,7 @@ class CarPlayController(
         closeSetupStep("setup keep-alive") { cancelSetupKeepAlive() }
         closeSetupStep("BYD Bluetooth") { BydBluetoothSuspend.resume(appContext, this) { debugLog(it) } }
         closeSetupStep("car music link") { CarMusicLinkDrop.stop(appContext, this) { connectionDiagnostic(it) } }
+        closeSetupStep("car call link") { CarCallLinkDrop.stop(appContext, this) { connectionDiagnostic(it) } }
         closeSetupStep("startup timer") { startupTimer.shutdownNow() }
         closeSetupStep("manual hotspot") { (hotspot as? ManualHotspotManager)?.close() }
         val teardownStarted = System.nanoTime()
@@ -1044,7 +1053,8 @@ class CarPlayController(
 
     // Each new cluster stream starts with the map drawn (its initialURL); send only real changes.
     private fun applyClusterUi(requestedShown: Boolean) = synchronized(clusterUiLock) {
-        val shown = requestedShown && !com.shilapi.xcertplay.airplay.ClusterPlayerSettings.enabled(appContext)
+        val filtered = BydNavigationOutputs.clusterUiFilter?.invoke(requestedShown) ?: requestedShown
+        val shown = filtered && !com.shilapi.xcertplay.airplay.ClusterPlayerSettings.enabled(appContext)
         val session = activeSession ?: return@synchronized
         val stream = session.clusterStream.takeIf { it > 0 } ?: return@synchronized
         if (clusterUiStream != session to stream) {
@@ -1582,8 +1592,9 @@ class CarPlayController(
                 if (!isStaleWirelessRun(generation)) startedHotspot?.onCarPlayConfirmed()
             }
             wirelessAirPlayHandshake.begin(generation)
-            val preferredFamily = HotspotAddressPolicy.parseFamily(
-                appContext.getSharedPreferences(WIRELESS_PREFS, Context.MODE_PRIVATE)
+            val preferredFamily = preferredWirelessAddressFamily(
+                wirelessIpv4Only = config.wirelessIpv4Only,
+                storedFamily = appContext.getSharedPreferences(WIRELESS_PREFS, Context.MODE_PRIVATE)
                     .getString(HOTSPOT_FAMILY_PREFERENCE_KEY, null),
             )
             val addressRecovery = HotspotAddressRecovery(
@@ -3102,8 +3113,10 @@ class CarPlayController(
             }
             if (closed || !WifiScanPause.eligible(backend, clientSearchingBesideHotspot = clientSearching)) return@synchronized
             // Settings → Connection lets a driver keep the car's automatic joining, e.g. for the phone's hotspot (#755).
-            if (!appContext.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE)
-                    .getBoolean("wifi_direct_scan_pause", true)) {
+            if (!WifiScanPauseSetting.enabled(
+                    appContext.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE),
+                    carHotspot = backend == WirelessHotspotBackend.MANUAL_HOTSPOT,
+                )) {
                 if (wifiScanPause == null) debugLog("Wi-Fi scan pause off in Settings; the car keeps searching and joining networks")
                 return@synchronized
             }
@@ -3453,7 +3466,7 @@ class CarPlayController(
      */
     private fun chooseWirelessAddressFamily(generation: Int, connectedOver: String? = null) =
         synchronized(wirelessResourceLock) {
-            if (isStaleWirelessRun(generation)) return@synchronized
+            if (isStaleWirelessRun(generation) || config.wirelessIpv4Only) return@synchronized
             val published = wirelessPublishedAddress
             val alternate = published?.let { wirelessAddressRecovery?.nextFamily(it) }
             val from = published?.let(HotspotAddressPolicy::familyOf)
@@ -3863,5 +3876,19 @@ class CarPlayController(
         private const val WIRED_EXECUTOR_CLOSE_TIMEOUT_MILLIS = 20_000L
         private const val ADAPTER_ADDRESS_PLACEHOLDER = "02:00:00:00:00:00"
         private val BLUETOOTH_ADDRESS = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+
+        internal fun preferredWirelessAddressFamily(wirelessIpv4Only: Boolean, storedFamily: String?): String? =
+            if (wirelessIpv4Only) HotspotAddressPolicy.FAMILY_IPV4 else HotspotAddressPolicy.parseFamily(storedFamily)
+
+        internal fun carMusicLinkDropEnabled(
+            prefs: android.content.SharedPreferences,
+            monjaro: Boolean = MonjaroHeadUnit.detected,
+        ): Boolean = prefs.getBoolean("car_music_link_drop", monjaro)
+
+        /** Only the KX11 drops the car's phone link: a restored or old setting must not do it on another car. */
+        internal fun carCallLinkDropEnabled(
+            prefs: android.content.SharedPreferences,
+            monjaro: Boolean = MonjaroHeadUnit.detected,
+        ): Boolean = monjaro && prefs.getBoolean("car_call_link_drop", true)
     }
 }

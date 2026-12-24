@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_fingers_label">滑动手势 · 手指数</string>
+    <string name="settings_monjaro_gesture_slot_down">向下滑动</string>
+    <string name="settings_monjaro_gesture_slot_up">向上滑动</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">从左边缘滑动</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">从右边缘滑动</string>
+    <string name="settings_monjaro_gesture_slot_long_press">长按（手指保持不动）</string>
+    <string name="settings_monjaro_gesture_action_off">关闭</string>
+    <string name="settings_monjaro_gesture_action_quick">快捷设置</string>
+    <string name="settings_monjaro_gesture_action_general">常规设置</string>
+    <string name="settings_monjaro_gesture_action_map">在 HUD 或驾驶员屏幕上显示或隐藏地图</string>
+    <string name="settings_monjaro_gesture_action_bars">临时显示系统栏</string>
+    <string name="settings_monjaro_gesture_action_dim">调暗屏幕</string>
+    <string name="settings_monjaro_gesture_action_reconnect">重新连接 CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">切换日间 / 夜间</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">播放 / 暂停音乐</string>
+    <string name="settings_monjaro_gesture_action_mute">静音 / 取消静音</string>
+    <string name="settings_monjaro_gesture_action_car_home">车机主屏幕（CarPlay 保持连接）</string>
+    <string name="settings_monjaro_gesture_actions_hint">上面的手指数适用于全部五种手势。边缘滑动从屏幕外缘开始，向中间滑动。调暗时触摸仍可穿透，并随会话结束而恢复。更改立即生效。</string>
+</resources>

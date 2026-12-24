@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Autoriser l\'affichage par-dessus d\'autres applications</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">La carte du tableau de bord/HUD s\'affiche par-dessus les autres applications. Autorisez DiPlay à s\'afficher par-dessus les autres applications afin que la carte apparaisse et reste visible avec la caméra ou d\'autres applications.</string>
+    <string name="settings_monjaro_cluster_map_target">Carte affichée sur</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Écran conducteur</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">S’applique à la prochaine connexion.</string>
+    <string name="settings_monjaro_hide_cards">Masquer les cartes</string>
+    <string name="settings_monjaro_hide_cards_description">Retire les cartes de virage et de trajet de la carte sur l\'écran conducteur. S\'applique à la prochaine connexion.</string>
+    <string name="settings_monjaro_hud_map_width">Fenêtre HUD : largeur</string>
+    <string name="settings_monjaro_hud_map_height">Fenêtre HUD : hauteur</string>
+    <string name="settings_monjaro_hud_map_x">Fenêtre HUD : décalage gauche</string>
+    <string name="settings_monjaro_hud_map_y">Fenêtre HUD : décalage haut</string>
+    <string name="settings_monjaro_hud_map_zoom">Zoom HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">Image HUD : décaler gauche/droite</string>
+    <string name="settings_monjaro_hud_map_pan_y">Image HUD : décaler haut/bas</string>
+    <string name="settings_monjaro_hud_map_soft">Image HUD : bords adoucis</string>
+    <string name="settings_monjaro_hud_map_fit">Image HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Remplir (rogner les bords)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Ajuster (image entière)</string>
+    <string name="settings_monjaro_hud_map_reset">Réinitialiser la fenêtre HUD</string>
+</resources>

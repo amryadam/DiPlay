@@ -854,6 +854,7 @@
     <string name="settings_car_brand_title">차량 브랜드 뱃지</string>
     <string name="settings_car_brand_summary">CarPlay 앱 목록에 표시되는 BYD 계열 뱃지를 선택합니다. 이름이 기본값 또는 뱃지 이름일 때만 함께 업데이트됩니다. 뱃지를 선택하면 사용자 지정 이미지가 교체됩니다.</string>
     <string name="settings_car_brand_default">기본 (BYD)</string>
+    <string name="settings_car_brand_default_geely">기본 (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

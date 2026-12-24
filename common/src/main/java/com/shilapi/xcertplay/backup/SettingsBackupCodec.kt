@@ -3,6 +3,9 @@ package com.shilapi.xcertplay.backup
 import android.content.Context
 import android.content.SharedPreferences.Editor
 import com.shilapi.xcertplay.CarPlayPicture
+import com.shilapi.xcertplay.GestureSlot
+import com.shilapi.xcertplay.MonjaroClusterMapSettings
+import com.shilapi.xcertplay.MonjaroGestures
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,6 +23,19 @@ object SettingsBackupCodec {
      * DiPlay trust their device. So a key travels only once it is listed here; car-specific values (the
      * detected screen size, the car's hotspot) and consents (sharing the map with other apps) stay out too.
      */
+    // Monjaro KX11 HUD map geometry and crop values in xcertplay_airplay.
+    private val MONJARO_HUD_MAP_KEYS = setOf(
+        MonjaroClusterMapSettings.KEY_W,
+        MonjaroClusterMapSettings.KEY_H,
+        MonjaroClusterMapSettings.KEY_X,
+        MonjaroClusterMapSettings.KEY_Y,
+        MonjaroClusterMapSettings.KEY_ZOOM,
+        MonjaroClusterMapSettings.KEY_PAN_X,
+        MonjaroClusterMapSettings.KEY_PAN_Y,
+        MonjaroClusterMapSettings.KEY_SOFT,
+        MonjaroClusterMapSettings.KEY_FIT,
+    ).map { "hud_map_$it" }.toSet()
+
     private val AIRPLAY_KEYS = setOf(
         "display_scale_tenths", "ui_scale_percent", "hevc_enabled", "hevc_software_decoder",
         // The resolution percentage; display_scale_tenths is its older key, still read when this one is missing.
@@ -32,6 +48,7 @@ object SettingsBackupCodec {
         "ambient_lux_threshold", "display_fps", "media_buffer_ms", "wired_media_buffer_ms", "main_buffered_audio",
         "ambient_delay_seconds",
         "speech_without_8_16_khz", "car_bluetooth_audio", "car_bluetooth_music_focus", "car_music_link_drop",
+        "car_call_link_drop", "monjaro_call_mode",
         "call_echo_cancellation", "call_voice_filter",
         "call_speakerphone", "call_media_output",
         "smooth_video", "direct_video_output", "low_latency_decoder", "mtk_decoder_tuning", "fps_counter",
@@ -51,7 +68,7 @@ object SettingsBackupCodec {
         "launcher_bubble", "launcher_bubble_size",
         "bt_suspend_delay_seconds", "location_reporting_enabled", "external_controller", "usb_charging_current",
         "limit_control_connections",
-    )
+    ) + MONJARO_HUD_MAP_KEYS
 
     /** Families of layout settings with many keys and nothing sensitive in them. */
     private val AIRPLAY_PREFIXES = listOf("cluster_", "carplay_night_")
@@ -67,6 +84,7 @@ object SettingsBackupCodec {
         "navigation_prompt_audio_focus", "disable_media_key_audio_focus",
         "wireless_enabled", "wifi_direct_scan_pause", "main_buffered_audio",
         "speech_without_8_16_khz", "car_bluetooth_audio", "car_bluetooth_music_focus", "car_music_link_drop",
+        "car_call_link_drop", "monjaro_call_mode",
         "call_echo_cancellation", "call_voice_filter", "call_speakerphone", "call_media_output",
         "smooth_video", "direct_video_output", "low_latency_decoder", "mtk_decoder_tuning", "fps_counter",
         "video_lifecycle_guard",
@@ -79,6 +97,8 @@ object SettingsBackupCodec {
         "adapt_pip_resolution", "auto_start_on_boot", "bt_suspend_during_carplay", "bluetooth_auto_on",
         "hide_byd_call_popup", "launcher_bubble",
         "location_reporting_enabled", "external_controller", "limit_control_connections",
+        // Fixed boolean key of the cluster_ prefix family (Monjaro KX11 cluster map).
+        "cluster_hide_cards",
     )
     private val AIRPLAY_INT_KEYS = setOf(
         "ui_scale_percent", "display_scale_tenths", "display_scale_percent",
@@ -89,9 +109,10 @@ object SettingsBackupCodec {
         "settings_gesture_fingers", "display_width_physical_mm",
         "black_corner_radius_dp", "launcher_bubble_size", "bt_suspend_delay_seconds",
         "weak_device_prev_display_scale_percent", "weak_device_prev_wireless_music_buffer_millis",
-        // Fixed keys of the carplay_night_ prefix family.
+        // Fixed keys of the carplay_night_ and cluster_ prefix families.
         "carplay_night_start_minute", "carplay_night_end_minute",
-    )
+        "cluster_map_target",
+    ) + MONJARO_HUD_MAP_KEYS
     private val AIRPLAY_STRING_KEYS = setOf(
         "app_appearance", "manual_hotspot_band", "manual_hotspot_security",
         "display_physical_size_basis", "usb_charging_current", "wireless_hotspot_mode",
@@ -124,6 +145,7 @@ object SettingsBackupCodec {
     private val PICTURE_KEYS = CarPlayPicture.keys.toSet()
     // The driver's choices only. "ignore_off_report" records what one car's firmware reports, so it stays out.
     private val CAR_HOTSPOT_KEYS = setOf("auto_enable", "config_write")
+    private val MONJARO_GESTURE_KEYS = GestureSlot.entries.map(MonjaroGestures::prefKey).toSet()
     private val FILES = mapOf(
         "xcertplay_airplay" to Policy.Allow(AIRPLAY_KEYS, AIRPLAY_PREFIXES, types = AIRPLAY_TYPES),
         "diplay" to Policy.Allow(DIPLAY_KEYS, types = DIPLAY_TYPES),
@@ -131,6 +153,10 @@ object SettingsBackupCodec {
         // has no type to compare with, so the type is declared here.
         "carplay_picture" to Policy.Allow(PICTURE_KEYS, types = PICTURE_KEYS.associateWith { KeyType.INT }),
         "diplay_car_hotspot" to Policy.Allow(CAR_HOTSPOT_KEYS, types = CAR_HOTSPOT_KEYS.associateWith { KeyType.BOOLEAN }),
+        "diplay_monjaro_gestures" to Policy.Allow(
+            MONJARO_GESTURE_KEYS,
+            types = MONJARO_GESTURE_KEYS.associateWith { KeyType.INT },
+        ),
     )
 
     private enum class KeyType { BOOLEAN, INT, STRING }

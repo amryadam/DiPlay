@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Дозволити відображення поверх інших додатків</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">Карта приладової панелі/HUD малюється поверх інших додатків. Дозвольте DiPlay відображатися поверх інших додатків, щоб карта показувалася й залишалася поверх камери та інших додатків.</string>
+    <string name="settings_monjaro_cluster_map_target">Карта показується на</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Екран водія</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Застосується під час наступного підключення.</string>
+    <string name="settings_monjaro_hide_cards">Сховати картки</string>
+    <string name="settings_monjaro_hide_cards_description">Прибирає картки повороту та поїздки з карти на екрані водія. Застосовується під час наступного підключення.</string>
+    <string name="settings_monjaro_hud_map_width">Вікно HUD: ширина</string>
+    <string name="settings_monjaro_hud_map_height">Вікно HUD: висота</string>
+    <string name="settings_monjaro_hud_map_x">Вікно HUD: відступ зліва</string>
+    <string name="settings_monjaro_hud_map_y">Вікно HUD: відступ зверху</string>
+    <string name="settings_monjaro_hud_map_zoom">Масштаб HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">Зображення HUD: зсув вліво/вправо</string>
+    <string name="settings_monjaro_hud_map_pan_y">Зображення HUD: зсув вгору/вниз</string>
+    <string name="settings_monjaro_hud_map_soft">Зображення HUD: м\'які краї</string>
+    <string name="settings_monjaro_hud_map_fit">Зображення HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Заповнити (обрізати краї)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Вмістити (все зображення)</string>
+    <string name="settings_monjaro_hud_map_reset">Скинути вікно HUD</string>
+</resources>

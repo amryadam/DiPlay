@@ -776,6 +776,7 @@
     <string name="settings_car_brand_title">Значок бренду</string>
     <string name="settings_car_brand_summary">Виберіть значок лінійки BYD, який CarPlay показує в списку застосунків. Назва оновлюється, лише якщо вона типова або збігається з назвою значка. Вибір значка замінює користувацьке зображення.</string>
     <string name="settings_car_brand_default">Типово (BYD)</string>
+    <string name="settings_car_brand_default_geely">Типово (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

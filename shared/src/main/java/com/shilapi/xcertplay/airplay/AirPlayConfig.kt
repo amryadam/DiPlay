@@ -126,6 +126,12 @@ data class AirPlayConfig(
      * until the peer or the session closes it, as every earlier version did.
      */
     val limitControlConnections: Boolean = false,
+    /**
+     * Wireless call and Siri packet-loss recovery (Monjaro KX11 wireless sessions only): advertises
+     * voice input/output latencies in `/info`, drops late RTP voice packets, and conceals short
+     * Opus gaps in software.
+     */
+    val voiceLossRecovery: Boolean = false,
 )
 
 /** The offer, SETUP and controls must all honor the user's audio-output setting. */
@@ -136,6 +142,10 @@ internal val AirPlayConfig.bufferedAudioOutputEnabled: Boolean
  * The offer for one session's transport. Calls at the call's own rate apply to wired sessions only: over
  * Wi-Fi the PCM-only call offer made the iPhone keep all CarPlay audio, music and prompts included, on
  * itself, and with the usual offer it opened the music stream at once (docs/BYD_NAVIGATION.md).
+ * Wireless voice loss recovery applies to wireless sessions only.
  */
-fun AirPlayConfig.forTransport(wireless: Boolean): AirPlayConfig =
-    if (wireless && callAtCallRate) copy(callAtCallRate = false) else this
+fun AirPlayConfig.forTransport(wireless: Boolean): AirPlayConfig = when {
+    wireless && callAtCallRate -> copy(callAtCallRate = false)
+    !wireless && voiceLossRecovery -> copy(voiceLossRecovery = false)
+    else -> this
+}

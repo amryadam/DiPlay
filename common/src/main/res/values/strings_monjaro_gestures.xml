@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_fingers_label">Swipe gestures · fingers</string>
+    <string name="settings_monjaro_gesture_slot_down">Swipe down</string>
+    <string name="settings_monjaro_gesture_slot_up">Swipe up</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Swipe from the left edge</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Swipe from the right edge</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Long press (fingers held still)</string>
+    <string name="settings_monjaro_gesture_action_off">Off</string>
+    <string name="settings_monjaro_gesture_action_quick">Quick settings</string>
+    <string name="settings_monjaro_gesture_action_general">General settings</string>
+    <string name="settings_monjaro_gesture_action_map">Show or hide the map on HUD or driver screen</string>
+    <string name="settings_monjaro_gesture_action_bars">Peek at the system bars</string>
+    <string name="settings_monjaro_gesture_action_dim">Dim the screen</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Reconnect CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Switch day / night</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Play / pause music</string>
+    <string name="settings_monjaro_gesture_action_mute">Mute / unmute sound</string>
+    <string name="settings_monjaro_gesture_action_car_home">Car home screen (CarPlay keeps running)</string>
+    <string name="settings_monjaro_gesture_actions_hint">The finger count above applies to all five gestures. An edge swipe starts in the outer edge of the screen and moves toward the middle. Dimming still lets touches through and ends with the session. Changes apply at once.</string>
+</resources>

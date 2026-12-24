@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_fingers_label">إيماءات السحب · عدد الأصابع</string>
+    <string name="settings_monjaro_gesture_slot_down">السحب لأسفل</string>
+    <string name="settings_monjaro_gesture_slot_up">السحب لأعلى</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">السحب من الحافة اليسرى</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">السحب من الحافة اليمنى</string>
+    <string name="settings_monjaro_gesture_slot_long_press">الضغط المطوّل (تثبيت الأصابع)</string>
+    <string name="settings_monjaro_gesture_action_off">معطّل</string>
+    <string name="settings_monjaro_gesture_action_quick">الإعدادات السريعة</string>
+    <string name="settings_monjaro_gesture_action_general">الإعدادات العامة</string>
+    <string name="settings_monjaro_gesture_action_map">إظهار أو إخفاء الخريطة على HUD أو شاشة السائق</string>
+    <string name="settings_monjaro_gesture_action_bars">إظهار أشرطة النظام مؤقتًا</string>
+    <string name="settings_monjaro_gesture_action_dim">تعتيم الشاشة</string>
+    <string name="settings_monjaro_gesture_action_reconnect">إعادة اتصال CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">تبديل نهاري / ليلي</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">تشغيل / إيقاف الموسيقى</string>
+    <string name="settings_monjaro_gesture_action_mute">كتم الصوت / إلغاء الكتم</string>
+    <string name="settings_monjaro_gesture_action_car_home">الشاشة الرئيسية للسيارة (CarPlay يبقى متصلًا)</string>
+    <string name="settings_monjaro_gesture_actions_hint">عدد الأصابع أعلاه يسري على الإيماءات الخمس جميعها. السحب من الحافة يبدأ عند طرف الشاشة ويتجه نحو الوسط. التعتيم يسمح بمرور اللمس وينتهي مع الجلسة. تُطبَّق التغييرات فورًا.</string>
+</resources>

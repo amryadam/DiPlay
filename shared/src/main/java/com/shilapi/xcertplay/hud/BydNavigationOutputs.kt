@@ -9,6 +9,7 @@ object BydNavigationOutputs {
     fun onAppOpened(context: Context) {
         BydBluetoothSuspend.onAppOpened(context)
         CarMusicLinkDrop.restoreIfNeeded(context)
+        CarCallLinkDrop.restoreIfNeeded(context)
         BydOemClusterNavi.restoreIfNeeded(context)
         BydDiLink3ClusterOutput.restoreIfNeeded(context)
         com.shilapi.xcertplay.network.WifiScanPause.restoreIfNeeded(context)
@@ -65,8 +66,14 @@ object BydNavigationOutputs {
         mirrored = mirrors && !player,
     )
 
+    /** Optional filter applied to cluster UI show/stop requests (used by MonjaroClusterMap). */
+    @Volatile var clusterUiFilter: ((Boolean) -> Boolean)? = null
+
     /** The running CarPlay session: told every second whether the cluster currently shows the map. */
     fun setClusterStreamControl(control: (Boolean) -> Unit) { BydClusterMapPause.streamControl = control }
+
+    /** Directly toggles cluster UI streaming on the running session, if any. */
+    fun clusterStreamControl(shown: Boolean) { BydClusterMapPause.streamControl?.invoke(shown) }
 
     /** Latest ADB wheel-menu navi mode, or null when it cannot be read. */
     fun clusterNaviMode(): BydClusterNaviMode? = BydClusterMapPause.lastNaviMode

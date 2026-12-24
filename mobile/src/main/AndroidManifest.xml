@@ -34,6 +34,8 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <!-- Geely Monjaro KX11 only: tells a phone that comes back from DiPlay's own reconnect. -->
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
             </intent-filter>
         </receiver>
 

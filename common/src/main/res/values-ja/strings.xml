@@ -864,6 +864,7 @@
     <string name="settings_car_brand_title">カーブランドバッジ</string>
     <string name="settings_car_brand_summary">CarPlay がアプリ一覧に表示する BYD シリーズのバッジを選択します。名前が既定値またはバッジ名の場合にのみ更新されます。バッジを選ぶとカスタム画像は置き換えられます。</string>
     <string name="settings_car_brand_default">既定 (BYD)</string>
+    <string name="settings_car_brand_default_geely">既定 (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

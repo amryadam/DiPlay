@@ -9,12 +9,20 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.shilapi.xcertplay.hud.PhoneWakeHold
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 
 /** Optional Bluetooth wake-up path for the iPhone the user selected in connection setup. */
-class PhoneBluetoothReceiver : BroadcastReceiver() {
+class PhoneBluetoothReceiver internal constructor(
+    private val monjaro: Boolean,
+) : BroadcastReceiver() {
+    constructor() : this(MonjaroHeadUnit.detected)
+
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED ||
-            !DiPlayPreferences.connectOnPhoneBluetooth(context) ||
+        // Only the KX11 holds the wake-up off, and only the hold needs to know that the phone left.
+        val left = monjaro && intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED
+        if ((!left && intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) ||
+            !DiPlayPreferences.connectOnPhoneBluetooth(context, monjaro) ||
             CarPlayBackgroundSession.hasSession()) return
         val selected = DiPlayPreferences.phoneAddress(context) ?: return
         if (Build.VERSION.SDK_INT >= 31 &&
@@ -27,6 +35,20 @@ class PhoneBluetoothReceiver : BroadcastReceiver() {
         } ?: return
         val address = runCatching { device.address }.getOrNull() ?: return
         if (!address.equals(selected, ignoreCase = true)) return
+
+        if (left) {
+            PhoneWakeHold.phoneLeft(context)
+            return
+        }
+
+        // On the KX11, ignore ACL_CONNECTED raised right after the driver ended CarPlay or while
+        // DiPlay gives the car's Bluetooth links back, unless the phone left the car since. Return
+        // before writing the dedupe marker so a real phone connection right after the hold expires
+        // is not suppressed.
+        if (monjaro && PhoneWakeHold.holdsWake(context) && !PhoneWakeHold.phoneReturned(context)) {
+            PhoneWakeDiagnostics.record(context, "held")
+            return
+        }
 
         // The car can send several ACL events during one wake-up. Commit before launching so
         // another receiver instance cannot open a second connection from the same event burst.

@@ -251,9 +251,16 @@ class AndroidMediaSink(
     private val videoLifecycleGuardEnabled: Boolean = false,
     /** On a decoder thread: the first frame a stream's own decoder shows (never a mirror's), with its output token. */
     private val onScreenFirstFrame: (Int, Any) -> Unit = { _, _ -> },
+    /** Opt-in (Monjaro wireless): software Opus packet-loss concealment for calls and Siri. */
+    private val voiceLossRecovery: Boolean = false,
+    /** Experimental opt-in (Monjaro KX11, off by default): ECARX CarPlay call focus, usages and cabin mic. */
+    private val monjaroCallMode: () -> Boolean = { false },
 ) : MediaSink {
     // Each downlink publishes its own reference; a mic must match that stream and sample rate.
     private val callEchoReferences = ConcurrentHashMap<AudioStreamId, EchoReference>()
+    private val ecarxCallLock = Any()
+    private var ecarxCallStream: AudioStreamId? = null
+    private val ecarxCallFailedStreams = ConcurrentHashMap.newKeySet<AudioStreamId>()
     private val appContext = context?.applicationContext
     private val ambientSinkToken = AmbientMusicController.openSink(appContext, onAudioDiagnostic)
     private val audioManager = appContext?.getSystemService(AudioManager::class.java)
@@ -603,6 +610,10 @@ class AndroidMediaSink(
     }
 
     override fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) {
+        if (format.audioType == TELEPHONY_AUDIO_TYPE && !callPlaysAsMedia() && prepareEcarxCall(id)) {
+            enterCommunicationMode(id)
+            runCatching { onAudioDiagnostic("Audio: KX11 phone route prepared before playback stream=$id") }
+        }
         audioRenderer(id, format).start()
         if (format.audioType == "media") updateMediaAudio(id, true)
     }
@@ -611,10 +622,18 @@ class AndroidMediaSink(
         audioRenderer(id, format).submit(rtp, sample)
     }
 
+    override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int, lostBefore: Int) {
+        audioRenderer(id, format).submit(rtp, sample, lostBefore)
+    }
+
     override fun onAudioStopped(id: AudioStreamId) {
         synchronized(this) {
             audioRenderers.remove(id)?.close()
             callEchoReferences.remove(id)
+        }
+        // A refused or missing microphone SETUP must not leave KX11's phone focus or communication mode held.
+        if (!microphoneUplinks.containsKey(id) && releaseEcarxCall(id)) {
+            restoreAudioMode(id)
         }
         updateMediaAudio(id, false)
     }
@@ -648,16 +667,19 @@ class AndroidMediaSink(
         // Microphone failures must not stop playback or later microphone work.
         try {
             val speakerphoneCall = config.audioType == "telephony" && callPlaysAsMedia()
+            val ecarxCallActive = config.audioType == TELEPHONY_AUDIO_TYPE && !speakerphoneCall && prepareEcarxCall(id)
             if (config.audioType == "telephony" && !speakerphoneCall) enterCommunicationMode(id)
             val uplink = microphoneUplinks.computeIfAbsent(id) {
                 MicrophoneUplink(config, onAudioDiagnostic,
                     speakerphoneCall = speakerphoneCall,
                     leaveCommunicationMode = { stillRecording -> leaveCommunicationMode(id, stillRecording) },
                     echoReference = if (config.audioType == TELEPHONY_AUDIO_TYPE) callEchoReferences[id] else null,
-                    audioManager = audioManager)
+                    audioManager = audioManager,
+                    monjaroCallMode = ecarxCallActive)
             }
             if (!uplink.start()) {
                 microphoneUplinks.remove(id, uplink)
+                releaseEcarxCall(id)
                 restoreAudioMode(id)
             }
         } catch (error: Exception) {
@@ -684,6 +706,7 @@ class AndroidMediaSink(
             microphoneUplinks.remove(id)?.close()
         } finally {
             val recorderNs = System.nanoTime()
+            releaseEcarxCall(id)
             restoreAudioMode(id)
             reportSlowMicrophoneStop(id, queuedNs, startNs, recorderNs, System.nanoTime())
         }
@@ -851,10 +874,44 @@ class AndroidMediaSink(
                 microphoneUplinks.values.forEach(MicrophoneUplink::close)
             } finally {
                 microphoneUplinks.clear()
+                releaseEcarxCall(null)
                 restoreAudioMode(null)
             }
         }
-        if (!done) Log.w("xcertplay-usb", "sink closed; microphone stop still running after ${CLOSE_MICROPHONE_WAIT_MILLIS}ms")
+        if (!done) {
+            releaseEcarxCall(null)
+            Log.w("xcertplay-usb", "sink closed; microphone stop still running after ${CLOSE_MICROPHONE_WAIT_MILLIS}ms")
+        }
+    }
+
+    private fun prepareEcarxCall(id: AudioStreamId): Boolean {
+        if (!EcarxCarPlayCall.isEnabled(monjaroCallMode)) return false
+        synchronized(ecarxCallLock) {
+            if (ecarxCallStream == id) return true
+            if (id in ecarxCallFailedStreams) return false
+            if (EcarxCarPlayCall.begin(audioManager)) {
+                ecarxCallStream = id
+                return true
+            }
+            ecarxCallFailedStreams.add(id)
+            runCatching { onAudioDiagnostic("Audio: KX11 call mode unavailable; falling back to standard call path stream=$id") }
+            return false
+        }
+    }
+
+    private fun isEcarxCallActive(id: AudioStreamId): Boolean =
+        synchronized(ecarxCallLock) { ecarxCallStream == id }
+
+    private fun releaseEcarxCall(id: AudioStreamId?): Boolean {
+        val shouldRelease = synchronized(ecarxCallLock) {
+            if (id != null) ecarxCallFailedStreams.remove(id) else ecarxCallFailedStreams.clear()
+            val active = ecarxCallStream ?: return@synchronized false
+            if (id != null && id != active) return@synchronized false
+            ecarxCallStream = null
+            true
+        }
+        if (shouldRelease) EcarxCarPlayCall.end(audioManager)
+        return shouldRelease
     }
 
     private fun videoDecoder(type: Int): VideoDecoder = synchronized(videoOwnershipLock) {
@@ -925,7 +982,13 @@ class AndroidMediaSink(
             echoReference = echoReference,
             voiceFilter = callVoiceFilter && format.audioType == TELEPHONY_AUDIO_TYPE,
         ).also {
-            if (format.audioType == TELEPHONY_AUDIO_TYPE) it.callBufferMillis = callBufferMillis
+            if (format.audioType == TELEPHONY_AUDIO_TYPE) {
+                it.callBufferMillis = callBufferMillis
+                it.ecarxCallPlayback = !callPlaysAsMedia() && isEcarxCallActive(id)
+            }
+            val voiceLoss = MediaAudioBuffer.voiceLossBuffering(voiceLossRecovery, format.audioType, format.codec)
+            it.voiceLossConcealment = voiceLoss
+            it.voiceLossBuffered = voiceLoss
             it.readMusicVolume = ::readMusicVolume
             it.setNavigationAttenuationDb(navigationAttenuationDb)
             it.setCallAttenuationDb(callAttenuationDb)
@@ -950,6 +1013,7 @@ class AndroidMediaSink(
 
     private companion object {
         const val TELEPHONY_AUDIO_TYPE = "telephony"
+        const val SPEECH_RECOGNITION_AUDIO_TYPE = "speechrecognition"
         const val SLOW_MICROPHONE_STOP_NS = 1_000_000_000L
         /** How long [close] waits for the microphones to stop; see [closeMicrophones]. */
         const val CLOSE_MICROPHONE_WAIT_MILLIS = 2_000L
@@ -2090,6 +2154,18 @@ private class AudioRenderer(
      * constructor parameter: tests find the constructor by its parameter count.
      */
     var callBufferMillis = 0
+    /**
+     * Software Opus packet-loss concealment for wireless calls and Siri, set before [start].
+     * A property like [callBufferMillis] so reflection tests keep finding the 13-arg constructor.
+     */
+    var voiceLossConcealment = false
+    /**
+     * Voice start reserve and underrun rebuffering for wireless OPUS calls and Siri, set once before [start].
+     * Kept separate from [voiceLossConcealment] so falling back to MediaCodec after repeated decoder failures
+     * does not disable buffering for the rest of the stream.
+     */
+    var voiceLossBuffered = false
+    private var concealer: VoiceLossConcealer? = null
     private var decoderUnavailablePackets = 0
     private var outputBuffers = 0
     private var firstPcmLogged = false
@@ -2127,6 +2203,8 @@ private class AudioRenderer(
     private var clockTrim: MediaClockTrim? = null
     /** Called when this call's track is routed to the earpiece; the sink moves the call to the loudspeaker. */
     @Volatile var onRoutedToEarpiece: (() -> Unit)? = null
+    /** Opt-in Monjaro KX11 call playback usages; set only after ECARX phone focus succeeded for this call. */
+    @Volatile var ecarxCallPlayback: Boolean = false
     private var routingListener: AudioRouting.OnRoutingChangedListener? = null
     private var lastPcmWriteNs = 0L
     private var rebufferCount = 0
@@ -2162,7 +2240,9 @@ private class AudioRenderer(
         thread.start()
     }
 
-    fun submit(rtp: ByteArray, sample: Int) {
+    fun submit(rtp: ByteArray, sample: Int) = submit(rtp, sample, 0)
+
+    fun submit(rtp: ByteArray, sample: Int, lostBefore: Int) {
         val now = System.nanoTime()
         if (started) {
             packetsReceived.incrementAndGet()
@@ -2183,7 +2263,7 @@ private class AudioRenderer(
                 }
             }
         }
-        if (!started || !queue.offer(AudioPacket(rtp, sample, now).apply { lostBefore = sequenceGap?.lostBefore(rtp) ?: 0 })) {
+        if (!started || !queue.offer(AudioPacket(rtp, sample, now).apply { this.lostBefore = sequenceGap?.lostBefore(rtp) ?: lostBefore })) {
             if (started) {
                 packetsDropped.incrementAndGet()
                 packetsDroppedTotal.incrementAndGet()
@@ -2240,7 +2320,7 @@ private class AudioRenderer(
                 "mediaChannel=$mediaChannel navigationChannel=$navigationChannel focus=$audioFocusEnabled") }
             when (format.codec) {
                 AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
-                AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
+                AudioCodecKind.OPUS -> if (!startVoiceConcealer()) configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
                 AudioCodecKind.LPCM -> Unit
             }
             createTrack()
@@ -2280,8 +2360,52 @@ private class AudioRenderer(
         } finally {
             runCatching { reportMediaStart(force = true) }
             runCatching { logStatsIfDue(force = true) }
+            concealer?.statsLineIfDue(format.audioType, System.nanoTime(), force = true)?.let { runCatching { report(it) } }
             release()
         }
+    }
+
+    private fun startVoiceConcealer(): Boolean {
+        if (!voiceLossConcealment) return false
+        if (!VoiceLossConcealer.supports(format.sampleRate, pcmChannels)) {
+            runCatching {
+                report("Audio: voice concealment unsupported audioType=${format.audioType} rate=${format.sampleRate} channels=$pcmChannels")
+            }
+            return false
+        }
+        concealer = try {
+            VoiceLossConcealer(
+                sampleRate = format.sampleRate,
+                channels = pcmChannels,
+                onError = { message, error -> Log.w(TAG, message, error) },
+            )
+        } catch (error: Exception) {
+            runCatching {
+                report("Audio: voice concealment unavailable (${error.javaClass.simpleName}); MediaCodec decodes the call")
+            }
+            return false
+        } catch (error: AssertionError) {
+            runCatching {
+                report("Audio: voice concealment unavailable (${error.javaClass.simpleName}); MediaCodec decodes the call")
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun concealAndWrite(active: VoiceLossConcealer, rtp: ByteArray, lostBefore: Int) {
+        diagnosticStage = "voice-concealment"
+        val previousShort = active.shortPackets
+        active.decode(rtp, 12, (rtp.size - 12).coerceAtLeast(0), lostBefore)?.let { writePcm(it) }
+        shortOpusPackets += active.shortPackets - previousShort
+        active.statsLineIfDue(format.audioType, System.nanoTime())?.let { runCatching { report(it) } }
+        if (!active.gaveUp) return
+        concealer = null
+        voiceLossConcealment = false
+        runCatching {
+            report("Audio: voice concealment disabled after ${active.failures} decoder failures; MediaCodec decodes the call")
+        }
+        configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
     }
 
     private fun configureCodec(mime: String) {
@@ -2347,21 +2471,56 @@ private class AudioRenderer(
         actualLegacyStreamType = streamOverride.takeIf { it != 0 }
         var attributes = audioAttributesFor(selection, streamOverride)
         trackAttributes = attributes
+        val reserveMillis = MediaAudioBuffer.voiceReserveMillis(format.audioType, callBufferMillis, voiceLossBuffered)
         val plan = MediaAudioBuffer.plan(streamChannel() == AudioChannel.MEDIA,
-            format.sampleRate, format.channels, minBuffer, mediaBufferMillis, callBufferMillis)
+            format.sampleRate, format.channels, minBuffer, mediaBufferMillis, reserveMillis)
         bytesPerSecond = format.sampleRate * frameBytes
         val built: AudioTrack
         var routeLabel: String
         diagnosticStage = "track-build"
         if (streamOverride == 0) {
-            attributes = audioAttributesFor(selection)
+            val ecarxAttrs = if (ecarxCallPlayback && selection.channel == AudioChannel.PHONE) {
+                EcarxCarPlayCall.playbackAttributes(format.rtpClockRate)
+            } else {
+                null
+            }
+            attributes = ecarxAttrs ?: audioAttributesFor(selection)
             routeLabel = "usage"
-            built = AudioTrack.Builder()
-                .setAudioAttributes(attributes)
-                .setAudioFormat(pcmFormat(encoding, channelMask))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(plan.trackBufferBytes)
-                .build()
+            built = if (ecarxAttrs != null) {
+                try {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(ecarxAttrs)
+                        .setAudioFormat(pcmFormat(encoding, channelMask))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(plan.trackBufferBytes)
+                        .build()
+                        .also { candidate ->
+                            if (candidate.state != AudioTrack.STATE_INITIALIZED) {
+                                runCatching { candidate.release() }
+                                throw IllegalStateException("KX11 call AudioTrack uninitialized state=${candidate.state}")
+                            }
+                        }
+                } catch (error: RuntimeException) {
+                    Log.w(TAG, "KX11 call playback attributes refused; falling back to standard call route", error)
+                    runCatching {
+                        report("Audio: KX11 call playback refused (${error.javaClass.simpleName}); using standard call route")
+                    }
+                    attributes = audioAttributesFor(selection)
+                    AudioTrack.Builder()
+                        .setAudioAttributes(attributes)
+                        .setAudioFormat(pcmFormat(encoding, channelMask))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(plan.trackBufferBytes)
+                        .build()
+                }
+            } else {
+                AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(pcmFormat(encoding, channelMask))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(plan.trackBufferBytes)
+                    .build()
+            }
         } else {
             val streamType = streamOverride
             routeLabel = "streamType=$streamType"
@@ -2430,8 +2589,8 @@ private class AudioRenderer(
             TAG,
             "audio route type=${format.payloadType} audioType=${format.audioType} " +
                 "mode=${if (advancedAudioChannelMapping) AudioChannelMappingMode.AUTOMOTIVE_BUS else AudioChannelMappingMode.MOBILE_COMPATIBLE} " +
-                "channel=${selection.channel} usage=${usageFor(selection.channel)} " +
-                "contentType=${contentTypeFor(selection.contentType)} " +
+                "channel=${selection.channel} usage=${trackAttributes?.usage ?: usageFor(selection.channel)} " +
+                "contentType=${trackAttributes?.contentType ?: contentTypeFor(selection.contentType)} " +
                 "streamOverride=$streamOverride " +
                 "focus=${if (audioFocusEnabled) "on" else "off"}",
         )
@@ -2652,6 +2811,11 @@ private class AudioRenderer(
                 }
             }
             AudioCodecKind.OPUS -> {
+                val activeConcealer = concealer
+                if (activeConcealer != null) {
+                    concealAndWrite(activeConcealer, rtp, packet.lostBefore)
+                    return
+                }
                 val accessUnit = rtp.copyOfRange(12, rtp.size)
                 if (accessUnit.size < MIN_OPUS_PACKET_BYTES) {
                     shortOpusPackets++
@@ -3112,11 +3276,13 @@ private class AudioRenderer(
 
     private fun maintainPlaybackBuffer() {
         val track = track ?: return
-        if (bufferProgress.shouldRebuffer(streamChannel() == AudioChannel.MEDIA, playbackStarted,
+        if (bufferProgress.shouldRebuffer(
+                MediaAudioBuffer.rebuffers(streamChannel() == AudioChannel.MEDIA, voiceLossBuffered),
+                playbackStarted,
                 track.underrunCount > underrunsAtPlaybackStart, queue.isEmpty(), track.playbackHeadPosition,
                 startThresholdBytes / 2L)) {
             // The hardware buffer has starved below the recovery floor. Pause without flushing
-            // or discarding PCM, then use the configured start threshold again when music resumes.
+            // or discarding PCM, then use the configured start threshold again when playback resumes.
             track.pause()
             playbackStarted = false
             // Pausing retains queued PCM. Count it toward the restart threshold so a
@@ -3230,6 +3396,7 @@ private class AudioRenderer(
         NavigationPlayback.close(navigationPlaybackToken)
         AmbientMusicController.closeRenderer(ambientRendererToken)
         abandonAudioFocus()
+        concealer = null
         val codec = codec
         this.codec = null
         if (codec != null) {

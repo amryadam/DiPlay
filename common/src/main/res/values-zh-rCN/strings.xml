@@ -820,6 +820,7 @@
     <string name="settings_car_brand_title">车标品牌</string>
     <string name="settings_car_brand_summary">选择 CarPlay 在应用列表中显示的比亚迪车标。仅当名称仍为默认或车标名称时才一并更新；选择车标会替换自定义图片。</string>
     <string name="settings_car_brand_default">默认（BYD）</string>
+    <string name="settings_car_brand_default_geely">默认（Geely）</string>
     <string name="settings_car_brand_wangchao">王朝</string>
     <string name="settings_car_brand_haiyang">海洋</string>
     <string name="settings_car_brand_fangchengbao">方程豹</string>

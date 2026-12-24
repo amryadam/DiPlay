@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_gesture_fingers_label">Gestos de deslizar · dedos</string>
+    <string name="settings_monjaro_gesture_slot_down">Deslizar para baixo</string>
+    <string name="settings_monjaro_gesture_slot_up">Deslizar para cima</string>
+    <string name="settings_monjaro_gesture_slot_edge_left">Deslizar da borda esquerda</string>
+    <string name="settings_monjaro_gesture_slot_edge_right">Deslizar da borda direita</string>
+    <string name="settings_monjaro_gesture_slot_long_press">Toque longo (dedos parados)</string>
+    <string name="settings_monjaro_gesture_action_off">Desativado</string>
+    <string name="settings_monjaro_gesture_action_quick">Configurações rápidas</string>
+    <string name="settings_monjaro_gesture_action_general">Configurações gerais</string>
+    <string name="settings_monjaro_gesture_action_map">Mostrar ou ocultar o mapa no HUD ou na tela do motorista</string>
+    <string name="settings_monjaro_gesture_action_bars">Mostrar as barras do sistema por um momento</string>
+    <string name="settings_monjaro_gesture_action_dim">Escurecer a tela</string>
+    <string name="settings_monjaro_gesture_action_reconnect">Reconectar CarPlay</string>
+    <string name="settings_monjaro_gesture_action_day_night">Alternar dia / noite</string>
+    <string name="settings_monjaro_gesture_action_siri">Siri</string>
+    <string name="settings_monjaro_gesture_action_play_pause">Reproduzir / pausar música</string>
+    <string name="settings_monjaro_gesture_action_mute">Silenciar / ativar som</string>
+    <string name="settings_monjaro_gesture_action_car_home">Tela inicial do carro (CarPlay continua conectado)</string>
+    <string name="settings_monjaro_gesture_actions_hint">O número de dedos acima vale para os cinco gestos. O deslize a partir da borda começa na extremidade da tela e segue em direção ao centro. O escurecimento deixa os toques passarem e termina com a sessão. As alterações valem imediatamente.</string>
+</resources>

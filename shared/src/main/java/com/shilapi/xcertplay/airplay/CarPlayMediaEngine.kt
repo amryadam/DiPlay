@@ -31,6 +31,9 @@ interface MediaSink {
     fun onScreenStreamActive(type: Int, active: Boolean) {}
     fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) {}
     fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {}
+    /** An RTP packet preceded by [lostBefore] missing packets by sequence number (voice loss recovery). */
+    fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int, lostBefore: Int) =
+        onAudioRtp(id, format, rtp, sample)
     fun onAudioStopped(id: AudioStreamId) {}
     /**
      * Called on a downlink or scheduler thread inside the engine's pending-microphone bin, which SETUP and TEARDOWN
@@ -78,6 +81,7 @@ class CarPlayMediaEngine(
     private val sink: MediaSink,
     private val microphoneEnabled: Boolean = false,
     private val audioCaptureDirectory: File? = null,
+    private val voiceLossRecovery: Boolean = false,
 ) : AirPlayMediaHandler {
     internal data class StreamKey(
         val session: AirPlaySession,
@@ -266,7 +270,9 @@ class CarPlayMediaEngine(
                 pending
             }
         }
-        val audio = AudioStream(key, type, session::logDebug)
+        val voiceRecovery = voiceLossRecovery && type == STREAM_TYPE_MAIN_AUDIO &&
+            (audioType == "telephony" || audioType == "speechrecognition")
+        val audio = AudioStream(key, type, lossRecovery = voiceRecovery, onDiagnostic = session::logDebug)
         val (dataPort, controlPort) = audio.listen(
             object : AudioStream.Listener {
                 override fun onStarted(firstSample: Int) {
@@ -276,7 +282,7 @@ class CarPlayMediaEngine(
                     microphoneStart?.onDownlink(::whileMicrophonePending)
                 }
 
-                override fun onRtp(rtp: ByteArray, sample: Int) {
+                override fun onRtp(rtp: ByteArray, sample: Int, lostBefore: Int) {
                     meta.position.observeRtp(sample)
                     clockProbe.observe(sample, System.nanoTime())?.let { hz ->
                         session.logDebug(
@@ -288,7 +294,7 @@ class CarPlayMediaEngine(
                     // Main audio (music arrives as AAC on 102) starts only when the iPhone plays something,
                     // so a dead session sends none. The alt stream is set up with every session.
                     if (type == STREAM_TYPE_MAIN_AUDIO || type == STREAM_TYPE_MAIN_HIGH_AUDIO) session.noteAudioReceived()
-                    sink.onAudioRtp(streamId, format, rtp, sample)
+                    sink.onAudioRtp(streamId, format, rtp, sample, lostBefore)
                 }
 
                 override fun onPacket(

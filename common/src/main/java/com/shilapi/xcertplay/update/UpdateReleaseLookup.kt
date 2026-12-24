@@ -15,12 +15,15 @@ internal object UpdateReleaseLookup {
         installedVersion: String,
         userAgent: String,
         openConnection: (URL) -> URLConnection = { it.openConnection() },
+        updatesAvailable: Boolean = UpdateClient.UPDATES_AVAILABLE,
     ): UpdateRelease? {
+        if (!updatesAvailable) return null
         val json = UpdateClient.fetchText(
             UpdateClient.RELEASES_URL,
             "application/vnd.github+json",
             userAgent,
             openConnection,
+            updatesAvailable = updatesAvailable,
         )
         val release = UpdateCatalog.parse(json) ?: return null
         return release.takeIf { UpdateVersion.isNewer(it.tagName, installedVersion) }

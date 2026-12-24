@@ -43,14 +43,23 @@ class ReadWithoutProgressTest {
 
     @Test fun aTextResponseThatMakesNoProgressIsReadOnce() {
         val stream = ZeroProgressStream()
-        assertEquals("", UpdateClient.fetchText("http://localhost/releases", null, "DiPlay/test") { StubConnection(stream) })
+        assertEquals(
+            "",
+            UpdateClient.fetchText(
+                "http://localhost/releases",
+                null,
+                "DiPlay/test",
+                openConnection = { StubConnection(stream) },
+                updatesAvailable = true,
+            ),
+        )
         assertEquals("read(byte[]) was called ${stream.calls} times", 1, stream.calls)
     }
 
     @Test fun aDownloadThatMakesNoProgressIsReadOnce() {
         val stream = ZeroProgressStream()
         val destination = temporary.newFile("apk")
-        UpdateClient.download("http://localhost/apk", destination, { StubConnection(stream) }) { _, _ -> }
+        UpdateClient.download("http://localhost/apk", destination, { StubConnection(stream) }, updatesAvailable = true) { _, _ -> }
         assertEquals("read(byte[]) was called ${stream.calls} times", 1, stream.calls)
     }
 }

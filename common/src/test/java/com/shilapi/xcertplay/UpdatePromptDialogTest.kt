@@ -15,6 +15,7 @@ import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.setup.SetupGuide
 import com.shilapi.xcertplay.update.UpdateAvailability
+import com.shilapi.xcertplay.update.UpdateClient
 import com.shilapi.xcertplay.update.UpdateRelease
 import java.io.IOException
 import java.net.Proxy
@@ -56,6 +57,7 @@ class UpdatePromptDialogTest {
     private var home: ActivityController<DiPlayActivity>? = null
 
     @Before fun setUp() {
+        DiPlayActivity.updatesAvailableForNewActivity = true
         CarPlayBackgroundSession.clear()
         ReflectionHelpers.setField(CarPlayScreen, "open", null)
         // Most cases are about a driver who turned the dialog on; the default is covered on its own.
@@ -63,6 +65,7 @@ class UpdatePromptDialogTest {
     }
 
     @After fun tearDown() {
+        DiPlayActivity.updatesAvailableForNewActivity = UpdateClient.UPDATES_AVAILABLE
         home?.let { controller -> runCatching { controller.get().finish() } }
         home = null
         CarPlayBackgroundSession.clear()

@@ -2,16 +2,17 @@
 package com.shilapi.xcertplay
 
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.network.MonjaroHeadUnit
 
 /**
- * Single source of truth for the BYD-series badge presets: the stored preference key, the localized
+ * Single source of truth for the car-brand badge presets: the stored preference key, the localized
  * setting label and the packaged res/raw icon. The settings preview and the icon actually sent to
  * the iPhone both read this enum, so a badge can never be added to one side only.
  */
 enum class CarBrandBadge(
     val key: String,
-    val labelRes: Int,
-    val iconRawRes: Int,
+    private val brandLabelRes: Int,
+    private val brandIconRawRes: Int,
 ) {
     DEFAULT("default", R.string.settings_car_brand_default, R.raw.ic_car_home),
     WANGCHAO("wangchao", R.string.settings_car_brand_wangchao, R.raw.ic_car_wangchao),
@@ -26,8 +27,16 @@ enum class CarBrandBadge(
     LINGHUI("linghui", R.string.settings_car_brand_linghui, R.raw.ic_car_linghui),
     ;
 
+    // The default badge is the car's own brand: Geely on the Monjaro KX11, BYD everywhere else.
+    val labelRes: Int
+        get() = if (geelyDefault()) R.string.settings_car_brand_default_geely else brandLabelRes
+    val iconRawRes: Int
+        get() = if (geelyDefault()) R.raw.ic_car_geely else brandIconRawRes
+
+    private fun geelyDefault(): Boolean = this == DEFAULT && MonjaroHeadUnit.detected
+
     companion object {
-        /** Stored values from older builds or unknown keys fall back to the default BYD badge. */
+        /** Stored values from older builds or unknown keys fall back to the default badge. */
         fun fromKey(key: String?): CarBrandBadge =
             entries.firstOrNull { it.key == key } ?: DEFAULT
     }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Cho phép hiển thị trên ứng dụng khác</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">Bản đồ bảng đồng hồ/HUD được vẽ đè lên các ứng dụng khác. Hãy cho phép DiPlay hiển thị trên các ứng dụng khác để bản đồ xuất hiện và luôn hiển thị cùng camera hoặc ứng dụng khác.</string>
+    <string name="settings_monjaro_cluster_map_target">Hiển thị bản đồ trên</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Màn hình người lái</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Áp dụng ở lần kết nối tiếp theo.</string>
+    <string name="settings_monjaro_hide_cards">Ẩn thẻ thông tin</string>
+    <string name="settings_monjaro_hide_cards_description">Bỏ thẻ rẽ và hành trình khỏi bản đồ trên màn hình người lái. Áp dụng ở lần kết nối tiếp theo.</string>
+    <string name="settings_monjaro_hud_map_width">Cửa sổ HUD: chiều rộng</string>
+    <string name="settings_monjaro_hud_map_height">Cửa sổ HUD: chiều cao</string>
+    <string name="settings_monjaro_hud_map_x">Cửa sổ HUD: lề trái</string>
+    <string name="settings_monjaro_hud_map_y">Cửa sổ HUD: lề trên</string>
+    <string name="settings_monjaro_hud_map_zoom">Thu phóng HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">Hình ảnh HUD: dịch trái/phải</string>
+    <string name="settings_monjaro_hud_map_pan_y">Hình ảnh HUD: dịch lên/xuống</string>
+    <string name="settings_monjaro_hud_map_soft">Hình ảnh HUD: làm mờ viền</string>
+    <string name="settings_monjaro_hud_map_fit">Hình ảnh HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Lấp đầy (cắt viền)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Vừa khung (toàn bộ hình)</string>
+    <string name="settings_monjaro_hud_map_reset">Đặt lại cửa sổ HUD</string>
+</resources>

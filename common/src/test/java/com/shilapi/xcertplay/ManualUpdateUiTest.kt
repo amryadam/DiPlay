@@ -10,6 +10,7 @@ import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.update.UpdateAvailability
 import com.shilapi.xcertplay.update.UpdateChecksums
+import com.shilapi.xcertplay.update.UpdateClient
 import com.shilapi.xcertplay.update.UpdateRelease
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
@@ -17,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -44,7 +46,14 @@ class ManualUpdateUiTest {
     private val application: Application = RuntimeEnvironment.getApplication()
     private val publicCopy = Uri.parse("content://media/external/downloads/42")
 
-    @After fun clear() = UpdateAvailability.clearAllForTest(application)
+    @Before fun enableUpdates() {
+        DiPlayActivity.updatesAvailableForNewActivity = true
+    }
+
+    @After fun clear() {
+        DiPlayActivity.updatesAvailableForNewActivity = UpdateClient.UPDATES_AVAILABLE
+        UpdateAvailability.clearAllForTest(application)
+    }
 
     @Test fun settingsAboutDisplaysInstalledVersionAndCheckAction() {
         val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
@@ -408,6 +417,7 @@ class ManualUpdateUiTest {
             val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
             val activity = controller.get()
             activity.latestReleaseSupplier = { served }
+            activity.updateApkCheck = { null }
             openAboutCategory(activity)
             assertTrue(shows(activity, activity.getString(R.string.update_latest_version, "v98.0.0")))
             button(activity, R.string.update_download).performClick()
@@ -477,11 +487,11 @@ class ManualUpdateUiTest {
 
         val prepared = holdInstall(activity)
         button(activity, activity.getString(R.string.update_install, "v99.0.0")).performClick()
-        // "Update available" on Home leads back to Download. The new attempt fails and leaves no file behind.
-        UpdateAvailability.save(application, release())
+        // A newer release on Home leads back to Download. The new attempt fails and leaves no file behind.
+        UpdateAvailability.save(application, newerRelease())
         controller.pause().resume()
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "openAvailableUpdate",
-            ReflectionHelpers.ClassParameter.from(UpdateRelease::class.java, release()))
+            ReflectionHelpers.ClassParameter.from(UpdateRelease::class.java, newerRelease()))
         activity.latestReleaseSupplier = { throw UnknownHostException("api.github.com") }
         button(activity, R.string.update_download).performClick()
         waitForUpdateThreads()
@@ -539,6 +549,7 @@ class ManualUpdateUiTest {
             val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
             val activity = controller.get()
             activity.latestReleaseSupplier = { served }
+            activity.updateApkCheck = { null }
             openAboutCategory(activity)
 
             button(activity, R.string.update_download).performClick()
@@ -550,6 +561,22 @@ class ManualUpdateUiTest {
 
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test fun aDownloadThatAndroidWouldRefuseIsNotInstallable() = serveUpdate { served ->
+        UpdateAvailability.save(application, served)
+        val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
+        val activity = controller.get()
+        activity.latestReleaseSupplier = { served }
+        activity.updateApkCheck = { "signed with a different key" }
+        openAboutCategory(activity)
+
+        button(activity, R.string.update_download).performClick()
+        waitForUpdateThreads()
+
+        assertEquals("FAILED", stage(activity))
+        assertFalse(shows(activity, activity.getString(R.string.update_install, "v99.0.0")))
+        controller.pause().stop().destroy()
     }
 
     @Test fun aDownloadThatACheckReplacedDoesNotMoveTheRowWhenItEnds() {

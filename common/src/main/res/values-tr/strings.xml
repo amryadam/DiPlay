@@ -823,6 +823,7 @@
     <string name="settings_car_brand_title">Marka amblemi</string>
     <string name="settings_car_brand_summary">CarPlay uygulama listesinde gösterilecek BYD serisi amblemini seçin. Ad yalnızca varsayılan veya bir amblem adı olduğunda güncellenir. Amblem seçmek özel görüntünün yerini alır.</string>
     <string name="settings_car_brand_default">Varsayılan (BYD)</string>
+    <string name="settings_car_brand_default_geely">Varsayılan (Geely)</string>
     <string name="settings_car_brand_wangchao">Dynasty</string>
     <string name="settings_car_brand_haiyang">Ocean</string>
     <string name="settings_car_brand_fangchengbao">Fang Cheng Bao</string>

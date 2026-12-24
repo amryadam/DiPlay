@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Разрешить отображение поверх других приложений</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">Карта приборной панели/HUD рисуется поверх других приложений. Разрешите DiPlay отображаться поверх других приложений, чтобы карта показывалась и оставалась поверх камеры и других приложений.</string>
+    <string name="settings_monjaro_cluster_map_target">Карта показывается на</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Экран водителя</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Применится при следующем подключении.</string>
+    <string name="settings_monjaro_hide_cards">Скрыть карточки</string>
+    <string name="settings_monjaro_hide_cards_description">Убирает карточки поворота и поездки с карты на экране водителя. Применяется при следующем подключении.</string>
+    <string name="settings_monjaro_hud_map_width">Окно HUD: ширина</string>
+    <string name="settings_monjaro_hud_map_height">Окно HUD: высота</string>
+    <string name="settings_monjaro_hud_map_x">Окно HUD: отступ слева</string>
+    <string name="settings_monjaro_hud_map_y">Окно HUD: отступ сверху</string>
+    <string name="settings_monjaro_hud_map_zoom">Масштаб HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">Картинка HUD: сдвиг влево/вправо</string>
+    <string name="settings_monjaro_hud_map_pan_y">Картинка HUD: сдвиг вверх/вниз</string>
+    <string name="settings_monjaro_hud_map_soft">Картинка HUD: мягкие края</string>
+    <string name="settings_monjaro_hud_map_fit">Картинка HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Заполнить (обрезать края)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Вписать (вся картинка)</string>
+    <string name="settings_monjaro_hud_map_reset">Сбросить окно HUD</string>
+</resources>

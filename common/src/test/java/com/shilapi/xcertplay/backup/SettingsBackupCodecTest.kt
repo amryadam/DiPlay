@@ -4,6 +4,10 @@ import android.content.Context
 import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.CarPlayPicture
 import com.shilapi.xcertplay.DiPlayPreferences
+import com.shilapi.xcertplay.GestureAction
+import com.shilapi.xcertplay.GestureSlot
+import com.shilapi.xcertplay.MonjaroClusterMapSettings
+import com.shilapi.xcertplay.MonjaroGestures
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -353,7 +357,7 @@ class SettingsBackupCodecTest {
         fun import(key: String, value: String) = SettingsBackupCodec.import(context,
             """{"format": "diplay-settings", "version": 1, "settings": {"xcertplay_airplay": {"$key": $value}}}""".toByteArray())
         // Read with getBoolean: a String or number kept here would throw ClassCastException in Settings or at connect.
-        for (key in listOf("car_music_link_drop", "limit_control_connections", "fit_screen_shape")) {
+        for (key in listOf("car_music_link_drop", "car_call_link_drop", "monjaro_call_mode", "limit_control_connections", "fit_screen_shape")) {
             for (wrong in listOf("\"yes\"", "1", "1.5")) {
                 prefs("xcertplay_airplay").edit().clear().commit()
                 val outcome = import(key, wrong)
@@ -486,5 +490,127 @@ class SettingsBackupCodecTest {
         AirPlayPersistence.loadCarPlayNightSchedule(context)
         DiPlayPreferences.autoConnect(context)
         DiPlayPreferences.defaultConnectionMode(context)
+    }
+
+    @Test
+    fun monjaroGesturesAndClusterMapSettingsRoundTripIntoEmptyPreferences() {
+        val savedActions = mapOf(
+            GestureSlot.SWIPE_DOWN to GestureAction.SIRI,
+            GestureSlot.SWIPE_UP to GestureAction.DIM_SCREEN,
+            GestureSlot.EDGE_LEFT to GestureAction.MAP_WINDOW,
+            GestureSlot.EDGE_RIGHT to GestureAction.RECONNECT,
+            GestureSlot.LONG_PRESS to GestureAction.EXIT,
+        )
+        assertEquals(GestureSlot.entries.toSet(), savedActions.keys)
+        for ((slot, action) in savedActions) {
+            MonjaroGestures.saveAction(context, slot, action)
+        }
+        val savedHud = mapOf(
+            MonjaroClusterMapSettings.KEY_W to 410,
+            MonjaroClusterMapSettings.KEY_H to 145,
+            MonjaroClusterMapSettings.KEY_X to 88,
+            MonjaroClusterMapSettings.KEY_Y to 22,
+            MonjaroClusterMapSettings.KEY_ZOOM to 180,
+            MonjaroClusterMapSettings.KEY_PAN_X to -15,
+            MonjaroClusterMapSettings.KEY_PAN_Y to 12,
+            MonjaroClusterMapSettings.KEY_SOFT to 35,
+            MonjaroClusterMapSettings.KEY_FIT to MonjaroClusterMapSettings.FIT_CONTAIN,
+        )
+        for ((key, value) in savedHud) {
+            MonjaroClusterMapSettings.saveHudValue(context, key, value)
+        }
+        MonjaroClusterMapSettings.saveMapTarget(context, MonjaroClusterMapSettings.TARGET_HUD)
+        MonjaroClusterMapSettings.saveHideCards(context, false)
+
+        val document = SettingsBackupCodec.export(context, "0.2.24")
+        prefs("diplay_monjaro_gestures").edit().clear().commit()
+        prefs("xcertplay_airplay").edit().clear().commit()
+
+        val outcome = SettingsBackupCodec.import(context, document)
+        assertFalse(outcome.invalid)
+
+        for ((slot, expected) in savedActions) {
+            assertEquals(slot.name, expected, MonjaroGestures.loadAction(context, slot))
+        }
+        for ((key, expected) in savedHud) {
+            assertEquals(key, expected, MonjaroClusterMapSettings.loadHudValue(context, key, -1))
+        }
+        assertEquals(MonjaroClusterMapSettings.TARGET_HUD, MonjaroClusterMapSettings.loadMapTarget(context))
+        assertFalse(MonjaroClusterMapSettings.loadHideCards(context))
+    }
+
+    @Test
+    fun monjaroGesturesAndClusterMapSettingsRejectWrongTypesIntoEmptyPreferences() {
+        for (slot in GestureSlot.entries) {
+            val key = MonjaroGestures.prefKey(slot)
+            for (wrong in listOf("\"1\"", "1.5", "true", "99999999999")) {
+                prefs("diplay_monjaro_gestures").edit().clear().commit()
+                val outcome = SettingsBackupCodec.import(
+                    context,
+                    """{"format": "diplay-settings", "version": 1, "settings": {"diplay_monjaro_gestures": {"$key": $wrong}}}""".toByteArray(),
+                )
+                assertEquals("$key $wrong", 0, outcome.applied)
+                assertEquals("$key $wrong", 1, outcome.skipped)
+                assertFalse("$key $wrong", prefs("diplay_monjaro_gestures").contains(key))
+                assertEquals(slot.defaultAction, MonjaroGestures.loadAction(context, slot))
+            }
+        }
+        // Unlisted keys in diplay_monjaro_gestures must be ignored.
+        prefs("diplay_monjaro_gestures").edit().clear().commit()
+        val unlisted = SettingsBackupCodec.import(
+            context,
+            """{"format": "diplay-settings", "version": 1, "settings": {"diplay_monjaro_gestures": {"planted": 1}}}""".toByteArray(),
+        )
+        assertEquals(0, unlisted.applied)
+        assertEquals(1, unlisted.skipped)
+        assertFalse(prefs("diplay_monjaro_gestures").contains("planted"))
+
+        val hudKeys = listOf(
+            MonjaroClusterMapSettings.KEY_W,
+            MonjaroClusterMapSettings.KEY_H,
+            MonjaroClusterMapSettings.KEY_X,
+            MonjaroClusterMapSettings.KEY_Y,
+            MonjaroClusterMapSettings.KEY_ZOOM,
+            MonjaroClusterMapSettings.KEY_PAN_X,
+            MonjaroClusterMapSettings.KEY_PAN_Y,
+            MonjaroClusterMapSettings.KEY_SOFT,
+            MonjaroClusterMapSettings.KEY_FIT,
+        )
+        for (shortKey in hudKeys) {
+            val fullKey = "hud_map_$shortKey"
+            for (wrong in listOf("\"100\"", "100.5", "true")) {
+                prefs("xcertplay_airplay").edit().clear().commit()
+                val outcome = SettingsBackupCodec.import(
+                    context,
+                    """{"format": "diplay-settings", "version": 1, "settings": {"xcertplay_airplay": {"$fullKey": $wrong}}}""".toByteArray(),
+                )
+                assertEquals("$fullKey $wrong", 0, outcome.applied)
+                assertEquals("$fullKey $wrong", 1, outcome.skipped)
+                assertFalse("$fullKey $wrong", prefs("xcertplay_airplay").contains(fullKey))
+                assertEquals(77, MonjaroClusterMapSettings.loadHudValue(context, shortKey, 77))
+            }
+        }
+        for (wrong in listOf("\"1\"", "1.5", "true")) {
+            prefs("xcertplay_airplay").edit().clear().commit()
+            val outcome = SettingsBackupCodec.import(
+                context,
+                """{"format": "diplay-settings", "version": 1, "settings": {"xcertplay_airplay": {"cluster_map_target": $wrong}}}""".toByteArray(),
+            )
+            assertEquals("cluster_map_target $wrong", 0, outcome.applied)
+            assertEquals("cluster_map_target $wrong", 1, outcome.skipped)
+            assertFalse("cluster_map_target $wrong", prefs("xcertplay_airplay").contains("cluster_map_target"))
+            assertEquals(MonjaroClusterMapSettings.TARGET_DRIVER, MonjaroClusterMapSettings.loadMapTarget(context))
+        }
+        for (wrong in listOf("\"false\"", "1", "1.5")) {
+            prefs("xcertplay_airplay").edit().clear().commit()
+            val outcome = SettingsBackupCodec.import(
+                context,
+                """{"format": "diplay-settings", "version": 1, "settings": {"xcertplay_airplay": {"cluster_hide_cards": $wrong}}}""".toByteArray(),
+            )
+            assertEquals("cluster_hide_cards $wrong", 0, outcome.applied)
+            assertEquals("cluster_hide_cards $wrong", 1, outcome.skipped)
+            assertFalse("cluster_hide_cards $wrong", prefs("xcertplay_airplay").contains("cluster_hide_cards"))
+            assertTrue(MonjaroClusterMapSettings.loadHideCards(context))
+        }
     }
 }

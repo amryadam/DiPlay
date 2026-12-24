@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_monjaro_cluster_map_overlay_grant">Consenti la visualizzazione sopra altre app</string>
+    <string name="settings_monjaro_cluster_map_overlay_hint">La mappa del cruscotto/HUD viene disegnata sopra altre app. Consenti a DiPlay di mostrarsi sopra altre app perché la mappa compaia e resti visibile anche con la telecamera o altre app.</string>
+    <string name="settings_monjaro_cluster_map_target">Mappa mostrata su</string>
+    <string name="settings_monjaro_cluster_map_target_driver">Schermo del conducente</string>
+    <string name="settings_monjaro_cluster_map_target_hud">HUD</string>
+    <string name="settings_monjaro_cluster_map_target_note">Si applica alla prossima connessione.</string>
+    <string name="settings_monjaro_hide_cards">Nascondi le schede</string>
+    <string name="settings_monjaro_hide_cards_description">Esclude le schede di svolta e viaggio dalla mappa dello schermo del conducente. Si applica alla connessione successiva.</string>
+    <string name="settings_monjaro_hud_map_width">Finestra HUD: larghezza</string>
+    <string name="settings_monjaro_hud_map_height">Finestra HUD: altezza</string>
+    <string name="settings_monjaro_hud_map_x">Finestra HUD: scostamento da sinistra</string>
+    <string name="settings_monjaro_hud_map_y">Finestra HUD: scostamento dall\'alto</string>
+    <string name="settings_monjaro_hud_map_zoom">Zoom HUD</string>
+    <string name="settings_monjaro_hud_map_pan_x">Immagine HUD: sposta sinistra/destra</string>
+    <string name="settings_monjaro_hud_map_pan_y">Immagine HUD: sposta su/giù</string>
+    <string name="settings_monjaro_hud_map_soft">Immagine HUD: bordi sfumati</string>
+    <string name="settings_monjaro_hud_map_fit">Immagine HUD</string>
+    <string name="settings_monjaro_hud_map_fit_fill">Riempi (ritaglia i bordi)</string>
+    <string name="settings_monjaro_hud_map_fit_contain">Adatta (immagine intera)</string>
+    <string name="settings_monjaro_hud_map_reset">Ripristina finestra HUD</string>
+</resources>
