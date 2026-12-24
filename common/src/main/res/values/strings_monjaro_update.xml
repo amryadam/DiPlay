@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">DiPlay checks GitHub for a new version every six hours and shows it on the home screen.</string>
     <string name="settings_update_auto_download">Download updates automatically</string>
     <string name="settings_update_auto_download_description">DiPlay downloads a new version by itself, about 20 MB. It is installed only when you tap Install.</string>
+    <string name="update_permission_title">Allow DiPlay to install updates</string>
+    <string name="update_permission_message">The car blocks installs from DiPlay. Tap Settings, allow installs from this source, then come back and tap Install again. If that page does not open, tap Continue.</string>
+    <string name="update_permission_continue">Continue</string>
 </resources>
