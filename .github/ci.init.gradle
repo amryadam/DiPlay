@@ -1,0 +1,7 @@
+// Installed into ~/.gradle/init.d by the workflows, so upstream's build files stay as they are.
+// Each test process gets its own share of the test classes. Gradle's worker limit caps the total.
+allprojects {
+    tasks.withType(Test).configureEach {
+        maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors() - 1)
+    }
+}

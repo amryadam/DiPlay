@@ -1,8 +1,10 @@
 package com.shilapi.xcertplay
 
+import android.app.AlertDialog
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -26,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -48,6 +51,7 @@ class ManualUpdateUiTest {
 
     @Before fun enableUpdates() {
         DiPlayActivity.updatesAvailableForNewActivity = true
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
     }
 
     @After fun clear() {
@@ -460,6 +464,37 @@ class ManualUpdateUiTest {
         controller.pause().stop().destroy()
     }
 
+    /** Taps Install while the car still blocks installs from DiPlay, and answers with [button]. */
+    private fun installWhileBlocked(button: Int): Pair<DiPlayActivity, Intent?> {
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(false)
+        val activity = Robolectric.buildActivity(DiPlayActivity::class.java).setup().get()
+        makeReady(activity, release())
+        openAboutCategory(activity)
+        val prepared = holdInstall(activity)
+        button(activity, activity.getString(R.string.update_install, "v99.0.0")).performClick()
+        prepared.single().run()
+        assertNull(startedInstall())
+
+        val question = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(question.isShowing)
+        question.getButton(button).performClick()
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+        return activity to shadowOf(application).nextStartedActivity
+    }
+
+    @Test fun aBlockedInstallLeadsToTheCarsPermissionPage() {
+        val (activity, opened) = installWhileBlocked(AlertDialog.BUTTON_POSITIVE)
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, opened?.action)
+        assertEquals(Uri.parse("package:${application.packageName}"), opened?.data)
+        // Install is still there for when the driver comes back.
+        assertEquals("READY", stage(activity))
+    }
+
+    @Test fun aBlockedInstallCanGoOnWhenThePermissionPageDoesNotWork() {
+        val (_, opened) = installWhileBlocked(AlertDialog.BUTTON_NEUTRAL)
+        assertEquals("application/vnd.android.package-archive", opened?.type)
+    }
+
     @Test fun anInstallOfAReplacedDownloadDoesNotOpenTheInstaller() {
         val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
         val activity = controller.get()
@@ -560,6 +595,55 @@ class ManualUpdateUiTest {
             assertEquals(matches, ReflectionHelpers.getField<File?>(activity, "updateFile")?.isFile == true)
 
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun theNextDownloadFromAboutContinuesABrokenOne() {
+        val apk = ByteArray(100 * 1024) { (it % 251).toByte() }
+        val starts = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val online = java.util.concurrent.atomic.AtomicBoolean()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/sums") { exchange ->
+            val text = "${UpdateChecksums.sha256Hex(apk.inputStream())}  DiPlay-99.0.0.apk\n".toByteArray()
+            exchange.sendResponseHeaders(200, text.size.toLong())
+            exchange.responseBody.use { it.write(text) }
+        }
+        server.createContext("/apk") { exchange ->
+            val start = exchange.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            if (online.get()) starts += start
+            if (start > 0) exchange.responseHeaders.add("Content-Range", "bytes $start-${apk.size - 1}/${apk.size}")
+            exchange.sendResponseHeaders(if (start > 0) 206 else 200, (apk.size - start).toLong())
+            val end = if (online.get()) apk.size else maxOf(start, 40_000)
+            exchange.responseBody.write(apk, start, end - start)
+            exchange.responseBody.flush()
+            exchange.close()
+        }
+        server.start()
+        try {
+            val root = "http://${server.address.hostString}:${server.address.port}"
+            val served = release().copy(apkUrl = "$root/apk", checksumsUrl = "$root/sums")
+            UpdateAvailability.save(application, served)
+            val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
+            val activity = controller.get()
+            activity.latestReleaseSupplier = { served }
+            activity.updateApkCheck = { null }
+            activity.updateResumePauseMillis = 0
+            openAboutCategory(activity)
+
+            button(activity, R.string.update_download).performClick()
+            waitForUpdateThreads()
+            assertEquals("FAILED", stage(activity))
+
+            online.set(true)
+            button(activity, R.string.update_check).performClick()
+            waitForUpdateThreads()
+            button(activity, R.string.update_download).performClick()
+            waitForUpdateThreads()
+            assertEquals("READY", stage(activity))
+            assertEquals(listOf(40_000), starts.toList())
+            controller.pause().stop().destroy()
+        } finally {
+            server.stop(0)
         }
     }
 

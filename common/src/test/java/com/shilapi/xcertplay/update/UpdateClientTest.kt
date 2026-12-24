@@ -105,7 +105,8 @@ class UpdateClientTest {
     fun failedDownloadsLeaveNoPartialFile() {
         server.createContext("/apk") { exchange ->
             exchange.sendResponseHeaders(200, 1024L)
-            exchange.responseBody.use { it.write(ByteArray(16)) }
+            exchange.responseBody.write(ByteArray(16))
+            exchange.responseBody.flush()
             exchange.close()
         }
         val destination = File(temporaryFolder.root, "update/DiPlay.apk")
@@ -116,6 +117,99 @@ class UpdateClientTest {
             assertTrue(!destination.exists())
         }
     }
+
+    /** Serves [payload] and drops the connection after [cut] bytes of each of the first [drops] answers. */
+    private fun serveWithDrops(payload: ByteArray, cut: Int, drops: Int, ranges: Boolean = true): List<String?> {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        server.createContext("/flaky") { exchange ->
+            val range = exchange.requestHeaders.getFirst("Range")
+            asked += range
+            val start = if (ranges && range != null) range.removePrefix("bytes=").removeSuffix("-").toInt() else 0
+            val rest = payload.copyOfRange(start.coerceAtMost(payload.size), payload.size)
+            when {
+                start >= payload.size -> exchange.sendResponseHeaders(416, -1)
+                start > 0 -> {
+                    exchange.responseHeaders.add("Content-Range", "bytes $start-${payload.size - 1}/${payload.size}")
+                    exchange.sendResponseHeaders(206, rest.size.toLong())
+                }
+                else -> exchange.sendResponseHeaders(200, rest.size.toLong())
+            }
+            if (start < payload.size) {
+                exchange.responseBody.write(if (asked.size <= drops) rest.copyOf(cut.coerceAtMost(rest.size)) else rest)
+                exchange.responseBody.flush()
+            }
+            // Closes the connection. Closing the body first would leave it open until the client gives up.
+            exchange.close()
+        }
+        return asked
+    }
+
+    private val payload = ByteArray(300 * 1024) { (it % 251).toByte() }
+    private val target get() = File(temporaryFolder.root, "update/DiPlay.apk")
+
+    private fun resume(path: String = "/flaky", progress: (Long, Long?) -> Unit = { _, _ -> }) =
+        UpdateClient.downloadResuming("$root$path", target, updatesAvailable = true, pauseMillis = 0, onProgress = progress)
+
+    @Test
+    fun aDroppedDownloadContinuesWhereItStopped() {
+        val asked = serveWithDrops(payload, cut = 100 * 1024, drops = 2)
+        val reports = mutableListOf<Pair<Long, Long?>>()
+        resume { written, total -> reports.add(written to total) }
+
+        assertEquals(payload.toList(), target.readBytes().toList())
+        assertEquals(listOf(null, "bytes=${100 * 1024}-", "bytes=${200 * 1024}-"), asked.toList())
+        assertTrue(reports.all { it.second == payload.size.toLong() })
+        assertEquals(reports.map { it.first }.sorted(), reports.map { it.first })
+    }
+
+    @Test
+    fun aServerThatCannotContinueStartsFromTheBeginning() {
+        serveWithDrops(payload, cut = 100 * 1024, drops = 1, ranges = false)
+        resume()
+        assertEquals(payload.toList(), target.readBytes().toList())
+    }
+
+    @Test
+    fun aConnectionThatStaysDeadGivesUpAndKeepsWhatArrived() {
+        val asked = serveWithDrops(payload, cut = 0, drops = 100)
+        target.parentFile!!.mkdirs()
+        target.writeBytes(payload.copyOf(1000))
+        try {
+            resume()
+            throw AssertionError("expected an IOException")
+        } catch (expected: java.io.IOException) {
+            assertEquals(1000L, target.length())
+            assertEquals(3, asked.size)
+        }
+    }
+
+    @Test
+    fun anEarlierFileThatIsAlreadyWholeIsDownloadedAgain() {
+        val asked = serveWithDrops(payload, cut = 0, drops = 0)
+        target.parentFile!!.mkdirs()
+        target.writeBytes(payload)
+        resume()
+        assertEquals(payload.toList(), target.readBytes().toList())
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun aRefusedDownloadIsNotTriedAgain() {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        server.createContext("/gone") { exchange ->
+            asked.incrementAndGet()
+            exchange.sendResponseHeaders(404, -1)
+            exchange.close()
+        }
+        try {
+            resume("/gone")
+            throw AssertionError("expected an IOException")
+        } catch (expected: java.io.IOException) {
+            assertTrue(expected.message!!.contains("404"))
+            assertEquals(1, asked.get())
+        }
+    }
+
     private fun assertRefusedAsTooLarge(path: String, length: Long) {
         val chunk = ByteArray(1024 * 1024)
         server.createContext(path) { exchange ->

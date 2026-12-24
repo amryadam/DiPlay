@@ -30,16 +30,24 @@ class ReadyUpdateTest {
     private val apk = ByteArray(100 * 1024) { (it % 251).toByte() }
     private val downloads = AtomicInteger()
     private var hash = UpdateChecksums.sha256Hex(apk.inputStream())
-    private var announcedBytes = apk.size.toLong()
+    private val starts = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    /** The connection drops once this many bytes of the file arrived; 0 is a connection that holds. */
+    private var dropAt = 0
     private lateinit var server: HttpServer
 
     @Before fun serve() {
         server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         server.createContext("/apk") { exchange ->
             downloads.incrementAndGet()
-            exchange.sendResponseHeaders(200, announcedBytes)
-            // Closing before every announced byte was sent is a dropped connection.
-            runCatching { exchange.responseBody.use { it.write(apk) } }
+            val start = exchange.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            starts += start
+            if (start > 0) exchange.responseHeaders.add("Content-Range", "bytes $start-${apk.size - 1}/${apk.size}")
+            exchange.sendResponseHeaders(if (start > 0) 206 else 200, (apk.size - start).toLong())
+            // Closing before every announced byte was sent is a dropped connection. Closing the body itself
+            // would leave the connection open until the client gives up.
+            val end = if (dropAt > start) dropAt else if (dropAt > 0) start else apk.size
+            exchange.responseBody.write(apk, start, end - start)
+            exchange.responseBody.flush()
             exchange.close()
         }
         server.createContext("/sums") { exchange ->
@@ -60,8 +68,8 @@ class ReadyUpdateTest {
         return UpdateRelease("v0.2.23-monjaro.$build", "DiPlay-$build.apk", "$root/apk", "$root/sums")
     }
 
-    private fun fetch(release: UpdateRelease, problem: String? = null): File = ReadyUpdate.fetch(
-        context, release, { it.openConnection() as HttpURLConnection }, updatesAvailable = true, check = { problem })
+    private fun fetch(release: UpdateRelease, problem: String? = null, freeBytes: Long = Long.MAX_VALUE): File = ReadyUpdate.fetch(
+        context, release, { it.openConnection() as HttpURLConnection }, updatesAvailable = true, pauseMillis = 0, freeBytes = { freeBytes }, check = { problem })
 
     private fun assertNothingLeft(release: UpdateRelease) {
         assertNull(ReadyUpdate.find(context, release))
@@ -87,13 +95,69 @@ class ReadyUpdateTest {
         assertNothingLeft(release(1))
     }
 
-    @Test fun aBrokenConnectionLeavesNothingBehind() {
-        announcedBytes = apk.size + 1000L
-        assertThrows(IOException::class.java) { fetch(release(1)) }
-        assertNothingLeft(release(1))
+    private fun breakOff(release: UpdateRelease) {
+        dropAt = 40_000
+        assertThrows(IOException::class.java) { fetch(release) }
+        assertNull(ReadyUpdate.find(context, release))
+        dropAt = 0
+        starts.clear()
+    }
 
-        announcedBytes = apk.size.toLong()
-        assertTrue(fetch(release(1)).isFile)
+    @Test fun theNextCheckContinuesABrokenDownload() {
+        breakOff(release(1))
+
+        assertArrayEquals(apk, fetch(release(1)).readBytes())
+        assertEquals(listOf(40_000), starts.toList())
+    }
+
+    @Test fun aBrokenDownloadThatIsAlreadyWholeIsNotDownloadedAgain() {
+        breakOff(release(1))
+        File(context.cacheDir, "update/ready").walk().single { it.name == "DiPlay-1.apk" }.writeBytes(apk)
+
+        assertArrayEquals(apk, fetch(release(1)).readBytes())
+        assertEquals(emptyList<Int>(), starts.toList())
+    }
+
+    @Test fun aBrokenDownloadThatFilledTheStorageIsNotKept() {
+        dropAt = 40_000
+        assertThrows(IOException::class.java) { fetch(release(1), freeBytes = 1024) }
+        assertNothingLeft(release(1))
+    }
+
+    @Test fun onlyTheNextAttemptForTheSameReleaseTakesOverABrokenOne() {
+        fun attempt(name: String) = File(context.cacheDir, "update/$name").apply { deleteRecursively() }
+        val first = attempt("first").apply { mkdirs() }
+        File(first, "DiPlay-1.apk").writeBytes(ByteArray(10))
+        ReadyUpdate.keepBroken(context, release(1), first)
+        assertFalse(first.exists())
+
+        val second = attempt("second")
+        ReadyUpdate.takeOverBroken(context, release(1), second)
+        assertEquals(10L, File(second, "DiPlay-1.apk").length())
+        val third = attempt("third")
+        ReadyUpdate.takeOverBroken(context, release(1), third)
+        assertFalse(third.exists())
+
+        ReadyUpdate.keepBroken(context, release(1), second)
+        ReadyUpdate.takeOverBroken(context, release(2), third)
+        assertFalse(third.exists())
+        assertTrue(File(context.cacheDir, "update").walk().none { it.name == "DiPlay-1.apk" })
+    }
+
+    @Test fun aBrokenDownloadIsNotContinuedForAnotherRelease() {
+        breakOff(release(1))
+
+        assertArrayEquals(apk, fetch(release(2)).readBytes())
+        assertEquals(listOf(0), starts.toList())
+        assertTrue(File(context.cacheDir, "update/ready").walk().none { it.name == "DiPlay-1.apk" })
+    }
+
+    @Test fun aBrokenDownloadThatAPowerCutDamagedStartsAgain() {
+        breakOff(release(1))
+        File(context.cacheDir, "update/ready").walk().single { it.name == "DiPlay-1.apk" }.writeBytes(ByteArray(40_000))
+
+        assertArrayEquals(apk, fetch(release(1)).readBytes())
+        assertEquals(listOf(40_000, 0), starts.toList())
     }
 
     @Test fun aFailedNewerDownloadKeepsTheOlderFile() {

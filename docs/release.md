@@ -34,6 +34,10 @@ For a hotfix, merge its pull request into `main`, tag `origin/main`, then back-m
 4. Refuses an app that is not signed with our key.
 5. Publishes the app and its checksums as a GitHub release.
 
+The tests, lint and signed build run side by side.
+They reuse results that the last `Android checks` run on `main` stored, so tag a version after that run has finished.
+A tag can read this cache but never changes it.
+
 ## What the car does
 
 DiPlay checks for a version two minutes after it opens, and then about every six hours.

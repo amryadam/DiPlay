@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">يتحقق DiPlay من GitHub عن إصدار جديد كل ست ساعات ويعرضه في الشاشة الرئيسية.</string>
     <string name="settings_update_auto_download">تنزيل التحديثات تلقائيًا</string>
     <string name="settings_update_auto_download_description">ينزّل DiPlay الإصدار الجديد تلقائيًا، بحجم 20 ميغابايت تقريبًا. لا يتم تثبيته إلا عند النقر على تثبيت.</string>
+    <string name="update_permission_title">السماح لـ DiPlay بتثبيت التحديثات</string>
+    <string name="update_permission_message">تمنع السيارة التثبيت من DiPlay. انقر على الإعدادات واسمح بالتثبيت من هذا المصدر، ثم ارجع وانقر على تثبيت مرة أخرى. إذا لم تفتح الصفحة، فانقر على متابعة.</string>
+    <string name="update_permission_continue">متابعة</string>
 </resources>

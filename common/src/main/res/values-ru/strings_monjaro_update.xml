@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">Каждые шесть часов DiPlay проверяет GitHub на новую версию и показывает её на главном экране.</string>
     <string name="settings_update_auto_download">Загружать обновления автоматически</string>
     <string name="settings_update_auto_download_description">DiPlay сам загружает новую версию, около 20 МБ. Она устанавливается только после нажатия «Установить».</string>
+    <string name="update_permission_title">Разрешите DiPlay устанавливать обновления</string>
+    <string name="update_permission_message">Автомобиль блокирует установку из DiPlay. Нажмите «Настройки», разрешите установку из этого источника, вернитесь и снова нажмите «Установить». Если страница не открывается, нажмите «Продолжить».</string>
+    <string name="update_permission_continue">Продолжить</string>
 </resources>
