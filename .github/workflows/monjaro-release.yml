@@ -39,7 +39,7 @@ jobs:
       - name: List what changed
         run: |
           if previous=$(git describe --tags --match 'v*-monjaro.*' --abbrev=0 'HEAD^' 2>/dev/null); then
-            git log --first-parent --format='- %s.' "$previous..HEAD" > notes.md
+            git log --no-merges --format='- %s.' "$previous..HEAD" > notes.md
           else
             echo "First Monjaro release." > notes.md
           fi
