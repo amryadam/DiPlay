@@ -44,7 +44,7 @@ For AI agent sessions, `.claude/settings.json` registers two hooks automatically
 ```text
 worktree (feature/fix/chore/docs)
   --[--no-ff merge or PR]--> dev
-    --[merge-commit PR]--> main --[owner v* tag]--> release.yml
+    --[merge-commit PR]--> main --[owner v* tag]--> monjaro-release.yml
 
 hotfix/* (from newest v* tag, or main if none)
   --[merge-commit PR]--> main --[owner v* tag on hotfix tip]
