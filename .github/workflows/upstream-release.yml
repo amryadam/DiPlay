@@ -1,0 +1,28 @@
+name: Watch upstream releases
+# Opens one issue per upstream release that this app does not contain yet. It merges nothing.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare with the newest upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/upstream_release.sh > report.md
+          if [ ! -s report.md ]; then echo "Up to date with upstream"; exit 0; fi
+          title="Merge upstream DiPlay $(head -n 1 report.md)"
+          known=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 200 --json title --jq '.[].title')
+          if grep -Fxq "$title" <<< "$known"; then echo "Already reported"; exit 0; fi
+          tail -n +3 report.md | gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file -
