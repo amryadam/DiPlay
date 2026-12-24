@@ -68,18 +68,21 @@ jobs:
       - name: Check the signed app
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          # The fingerprint of our signing certificate, which is public. Cars refuse any other key.
+          SIGNER: 7986b380176cd8bd0a75ca3eefed48568ae80a329679bec68f242c5cf027a74c
         run: |
           tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir release
           cp mobile/build/outputs/apk/release/mobile-release.apk "release/DiPlay-$VERSION.apk"
-          "$tools/apksigner" verify "release/DiPlay-$VERSION.apk"
+          "$tools/apksigner" verify --print-certs "release/DiPlay-$VERSION.apk" | tee signer.txt
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $SIGNER" signer.txt
           "$tools/aapt2" dump badging "release/DiPlay-$VERSION.apk" | grep -F "versionName='$VERSION'"
           cd release && sha256sum "DiPlay-$VERSION.apk" > SHA256SUMS.txt
       # The car shows these lines next to the Install button.
       - name: List what changed
         run: |
           if previous=$(git describe --tags --match 'v*-monjaro.*' --abbrev=0 'HEAD^' 2>/dev/null); then
-            git log --no-merges --format='- %s' "$previous..HEAD" > notes.md
+            git log --first-parent --format='- %s.' "$previous..HEAD" > notes.md
           else
             echo "First Monjaro release." > notes.md
           fi

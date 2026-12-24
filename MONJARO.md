@@ -69,13 +69,15 @@ git push origin monjaro v0.2.23-monjaro.1
 ```
 
 GitHub tests, builds, signs and publishes it.
-The car finds it within six hours of use, downloads it and shows **Update ready**.
+The car finds it within about six hours of use, downloads it and shows **Update ready**.
 
 A version with a problem is replaced by publishing a newer one.
 Deleting a release does not undo it in a car that already installed it.
 
 ## First-time GitHub setup
 
+- In a fork, open the Actions tab and enable workflows, and enable `Watch upstream releases`.
+  GitHub keeps both off in a new fork, without an error.
 - Make `monjaro` the default branch, because scheduled checks run only from there.
 - Turn on Issues, which GitHub turns off in forks.
 - Turn off the workflow `Publish download site`, which is for upstream's website.
@@ -90,6 +92,10 @@ MONJARO_KEY_ALIAS:
 MONJARO_IDENTITY_BASE64:     # offline-mfi/identity.pk8, in base64
 MONJARO_CERTIFICATE_BASE64:  # offline-mfi/certificate.p7b, in base64
 ```
+
+The two CarPlay files end up inside the public app, where anyone can extract them.
+Upstream's app contains such files too, and its README says so.
+They stay out of the source code all the same.
 
 Keep a private copy of the signing keystore.
 Without it, a new version cannot be installed over the old one.
