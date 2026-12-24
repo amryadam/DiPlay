@@ -6,6 +6,7 @@
 - [Goals and limits](#goals-and-limits)
 - [Approaches](#approaches)
 - [Decisions](#decisions)
+- [Following the original project](#following-the-original-project)
 - [What the driver sees](#what-the-driver-sees)
 - [Left to the builder](#left-to-the-builder)
 
@@ -75,6 +76,23 @@ The downloaded file must pass all of these, or it is deleted:
 - Runs the unit tests and lint before the signed build.
 - Publishes the APK and `SHA256SUMS.txt` as a release.
 - Reads the signing key, its passwords and the two CarPlay authentication files from GitHub secrets.
+
+## Following the original project
+
+The original project is `shihabal3amri/DiPlay`, called upstream here.
+
+| Branch | Holds |
+|---|---|
+| `main` | An exact copy of upstream, never our own commits |
+| `monjaro` | Our app: upstream plus our changes; releases are tagged here |
+| `sync/<version>` | A short-lived branch where one upstream release is merged and tested |
+
+- Upstream releases are merged, not rebased, so published history never changes.
+- `MONJARO.md` lists every change of ours, why it exists and where it lives.
+- `git log main..monjaro` is the exact list of our commits.
+- A weekly GitHub check opens an issue when upstream publishes a release, and says whether it merges cleanly.
+- The check never merges by itself: our KX11 fixes need a review and a car test.
+- New code goes into its own files where possible, so upstream merges stay small.
 
 ## What the driver sees
 
