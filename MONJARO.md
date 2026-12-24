@@ -83,6 +83,7 @@ git push origin v0.2.23-monjaro.2
 
 GitHub tests, builds, signs and publishes it.
 The car finds it within about six hours of use, downloads it and shows **Update ready**.
+A download that breaks off continues where it stopped, also after the next start of DiPlay.
 
 A version with a problem is replaced by publishing a newer one.
 Deleting a release does not undo it in a car that already installed it.

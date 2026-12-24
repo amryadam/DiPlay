@@ -20,7 +20,7 @@ internal class UpdateDamagedException(name: String) : IOException("Checksum mism
  * A file reaches its final place only after every check passed, so a file that is there can be installed.
  */
 internal object ReadyUpdate {
-    private const val PARTIAL = "partial"
+    private const val PARTIAL = "partial-"
     private val UNSAFE = Regex("[^A-Za-z0-9._-]")
 
     /**
@@ -30,8 +30,8 @@ internal object ReadyUpdate {
     @Volatile internal var handledByDriver: String? = null
 
     private fun root(context: Context) = File(context.cacheDir, "update/ready")
-    private fun directory(context: Context, release: UpdateRelease) =
-        File(root(context), "release-" + UNSAFE.replace(release.tagName, "_"))
+    private fun directory(context: Context, release: UpdateRelease, prefix: String = "release-") =
+        File(root(context), prefix + UNSAFE.replace(release.tagName, "_"))
 
     fun find(context: Context, release: UpdateRelease): File? =
         File(directory(context, release), release.apkName).takeIf { it.isFile }
@@ -56,23 +56,35 @@ internal object ReadyUpdate {
         return null
     }
 
-    /** Two checks can run at once, so only one downloads at a time and the second finds the first one's file. */
+    /**
+     * Two checks can run at once, so only one downloads at a time and the second finds the first one's file.
+     *
+     * A download that broke off stays, unfinished, and the next call for the same release continues it.
+     */
     @Synchronized
     fun fetch(
         context: Context,
         release: UpdateRelease,
         openConnection: (URL) -> HttpURLConnection,
         updatesAvailable: Boolean = UpdateClient.UPDATES_AVAILABLE,
+        pauseMillis: Long = UpdateClient.RESUME_PAUSE_MILLIS,
         check: (File) -> String? = { UpdateApkCheck.problem(context, it) },
     ): File {
         findIntact(context, release)?.let { return it }
-        val partial = File(root(context), PARTIAL)
-        partial.deleteRecursively()
+        val partial = directory(context, release, PARTIAL)
+        root(context).listFiles()?.filter { it.name.startsWith(PARTIAL) && it != partial }?.forEach { it.deleteRecursively() }
         try {
             val checksums = File(partial, UpdateCatalog.CHECKSUMS_FILE)
             UpdateClient.download(release.checksumsUrl, checksums, openConnection, updatesAvailable) { _, _ -> }
             val apk = File(partial, release.apkName)
-            UpdateClient.download(release.apkUrl, apk, openConnection, updatesAvailable) { _, _ -> }
+            val load = { UpdateClient.downloadResuming(release.apkUrl, apk, openConnection, updatesAvailable, pauseMillis) { _, _ -> } }
+            val continued = apk.length() > 0
+            load()
+            if (continued && matchesChecksum(apk) != true) {
+                // The part from the earlier call was damaged, for example by a power cut.
+                apk.delete()
+                load()
+            }
             if (matchesChecksum(apk) != true) throw UpdateDamagedException(release.apkName)
             check(apk)?.let { throw UpdateRejectedException(it) }
             // Written to storage before the rename, so a power cut does not leave a finished name on lost data.
@@ -81,8 +93,9 @@ internal object ReadyUpdate {
             root(context).listFiles()?.filter { it != partial }?.forEach { it.deleteRecursively() }
             if (!partial.renameTo(destination)) throw IOException("Update storage is unavailable")
             return File(destination, release.apkName)
-        } finally {
-            partial.deleteRecursively()
+        } catch (failure: Throwable) {
+            if (failure is UpdateDamagedException || failure is UpdateRejectedException) partial.deleteRecursively()
+            throw failure
         }
     }
 

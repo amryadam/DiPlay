@@ -3451,8 +3451,8 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 val checksumsFile = File(directory, UpdateCatalog.CHECKSUMS_FILE)
                 UpdateClient.download(release.checksumsUrl, checksumsFile, updatesAvailable = updatesAvailable) { _, _ -> }
                 val apkFile = File(directory, release.apkName)
-                UpdateClient.download(release.apkUrl, apkFile, updatesAvailable = updatesAvailable) { written, total ->
-                    val percent = total?.takeIf { it > 0 }?.let { (written * 100 / it).toInt() } ?: return@download
+                UpdateClient.downloadResuming(release.apkUrl, apkFile, updatesAvailable = updatesAvailable) { written, total ->
+                    val percent = total?.takeIf { it > 0 }?.let { (written * 100 / it).toInt() } ?: return@downloadResuming
                     if (percent != updateProgress) {
                         updateProgress = percent
                         refreshUpdateUi(generation)
