@@ -20,6 +20,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {
@@ -30,6 +31,13 @@ android {
         unitTests.all { it.maxHeapSize = "2g" }
     }
 }
+
+// The GitHub repository this build looks for updates in, as owner/name. Without it, updates stay off.
+val updateRepository = providers.environmentVariable("DIPLAY_UPDATE_REPOSITORY").getOrElse("")
+require(updateRepository.isEmpty() || Regex("[A-Za-z0-9-]+/[A-Za-z0-9._-]+").matches(updateRepository)) {
+    "DIPLAY_UPDATE_REPOSITORY must look like owner/name"
+}
+android.defaultConfig.buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
 
 dependencies {
     api(project(":shared"))

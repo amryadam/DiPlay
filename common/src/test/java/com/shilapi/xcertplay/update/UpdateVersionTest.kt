@@ -52,4 +52,14 @@ class UpdateVersionTest {
         assertFalse(UpdateVersion.isNewer("v0.2.99999999999999999999", "0.2.22"))
         assertTrue(UpdateVersion.isNewer("v0.2.23", "0.2.22"))
     }
+
+    @Test
+    fun monjaroBuildsCompareAfterTheUpstreamVersion() {
+        assertTrue(UpdateVersion.isNewer("v0.2.23-monjaro.1", "0.2.23"))
+        assertTrue(UpdateVersion.isNewer("v0.2.23-monjaro.10", "0.2.23-monjaro.9"))
+        assertFalse(UpdateVersion.isNewer("v0.2.23-monjaro.5", "0.2.23-monjaro.5"))
+        assertFalse(UpdateVersion.isNewer("v0.2.23", "0.2.23-monjaro.5"))
+        assertTrue(UpdateVersion.isNewer("v0.2.24-monjaro.1", "0.2.23-monjaro.9"))
+        assertFalse(UpdateVersion.isNewer("v0.2.23-monjaro.99999999999", "0.2.23"))
+    }
 }

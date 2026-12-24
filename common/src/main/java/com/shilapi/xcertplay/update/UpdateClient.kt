@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.update
 
+import com.shilapi.xcertplay.host.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -12,13 +13,12 @@ internal object UpdateClient {
     /**
      * Whether in-app update checks, background scheduling, downloads, and update UI are active.
      *
-     * Off in this Monjaro fork: upstream GitHub releases are signed with a different key and do not
-     * include the Monjaro changes. Point [RELEASES_URL] at a matching release feed and set this
-     * constant to `true` to re-enable updates.
+     * Only a build that names its own repository has them: upstream releases are signed with a different
+     * key and do not include the Monjaro changes. See DIPLAY_UPDATE_REPOSITORY in common/build.gradle.kts.
      */
-    internal const val UPDATES_AVAILABLE = false
-    internal const val RELEASES_URL =
-        "https://api.github.com/repos/shihabal3amri/DiPlay/releases?per_page=3"
+    internal val UPDATES_AVAILABLE: Boolean = BuildConfig.UPDATE_REPOSITORY.isNotEmpty()
+    internal val RELEASES_URL: String =
+        "https://api.github.com/repos/${BuildConfig.UPDATE_REPOSITORY}/releases?per_page=3"
     private const val CONNECT_TIMEOUT_MILLIS = 10_000
     private const val READ_TIMEOUT_MILLIS = 30_000
     // Far above the release APKs (under 20 MB at v0.2.21). It stops a body that never ends.

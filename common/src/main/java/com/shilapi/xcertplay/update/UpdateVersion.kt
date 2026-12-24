@@ -12,11 +12,18 @@ internal object UpdateVersion {
         return Triple(major, minor, patch)
     }
 
+    private val MONJARO_BUILD = Regex("-monjaro\\.(\\d+)$")
+
+    /** Our own build number on top of an upstream version, or 0 for a version that has none. */
+    internal fun monjaroBuild(value: String): Int =
+        MONJARO_BUILD.find(value)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
     internal fun isNewer(remote: String, installed: String): Boolean {
         val target = parse(remote) ?: return false
         val current = parse(installed) ?: return true
         if (target.first != current.first) return target.first > current.first
         if (target.second != current.second) return target.second > current.second
-        return target.third > current.third
+        if (target.third != current.third) return target.third > current.third
+        return monjaroBuild(remote) > monjaroBuild(installed)
     }
 }
