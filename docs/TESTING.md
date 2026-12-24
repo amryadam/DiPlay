@@ -151,7 +151,9 @@ bash scripts/flow-check
   It checks the branch rules, comments and shell scripts, and runs no tests, so it finishes quickly.
 - `android.yml` is upstream's own check.
   It runs the full tests on every pull request and on `main`.
-- `monjaro-release.yml` runs the tests again before it signs a version.
+- `monjaro-release.yml` runs the tests and lint next to the signed build, and publishes only when all of them pass.
+  Gradle skips a test task whose inputs did not change since the last run on `main`.
+- `.github/ci.init.gradle` lets the tests use every processor on GitHub.
 
 `.githooks/pre-push` runs `scripts/verify` before a push to `dev`.
 That script refuses signing keys, authentication files and built apps, because this repository is public.
