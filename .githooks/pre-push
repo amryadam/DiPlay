@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# pre-push: enforces the single-repo sequential git flow before anything leaves the machine.
+#
+# Rules:
+#   - Never push to main (create, update, or delete).
+#   - Never delete or rewrite (non-fast-forward) dev.
+#   - Every new first-parent commit on dev must be a merge commit (2+ parents), unless listed in
+#     .github/flow-exceptions or already reachable from origin/main.
+#   - If scripts/verify exists and is executable, run it before allowing a push to dev.
+#   - For any other branch (non-delete), run scripts/flow-check with --target main (hotfix/*) or
+#     --target dev (feature|fix|chore|docs).
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=pre-push
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/flow.sh"
+WORKTREE="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+
+FAILED=0
+TMP_EXC=''
+trap '[[ -z ${TMP_EXC-} ]] || rm -f "$TMP_EXC"' EXIT
+
+fail() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  FAILED=1
+}
+
+is_null_oid() {
+  [[ $1 =~ ^0+$ ]]
+}
+
+short() {
+  printf '%s' "${1:0:7}"
+}
+
+in_any_main() {
+  local sha=$1 ref
+  shift
+  for ref in "$@"; do
+    if git merge-base --is-ancestor "$sha" "$ref" 2>/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+check_main() {
+  fail 'push to main' "main changes only through pull requests; push dev or hotfix/* and open a pull request into main"
+}
+
+check_dev() {
+  local local_oid=$1 remote_oid=$2 ref base='' exc_path='' sha count=0 first='' more='' subject verify_script=''
+  local mains=()
+
+  if is_null_oid "$local_oid"; then
+    fail 'delete dev' "deleting dev is forbidden"
+    return 0
+  fi
+
+  if ! is_null_oid "$remote_oid" && ! git merge-base --is-ancestor "$remote_oid" "$local_oid" 2>/dev/null; then
+    fail 'dev rewritten' "push does not fast-forward remote dev ($(short "$remote_oid")); force-pushing or rewriting dev is forbidden"
+    return 0
+  fi
+
+  while IFS= read -r ref; do
+    [[ -n $ref ]] && mains+=("$ref")
+  done < <(flow_live_refs refs/remotes/origin/main refs/heads/main)
+
+  if ! is_null_oid "$remote_oid"; then
+    base="$remote_oid"
+  elif (( ${#mains[@]} > 0 )); then
+    base="${mains[0]}"
+  fi
+
+  if git cat-file -e "$local_oid:.github/flow-exceptions" 2>/dev/null; then
+    TMP_EXC="$(mktemp "${TMPDIR:-/tmp}/pre-push-exc.XXXXXX")"
+    git show "$local_oid:.github/flow-exceptions" >"$TMP_EXC"
+    exc_path="$TMP_EXC"
+  elif [[ -n $WORKTREE && -r $WORKTREE/.github/flow-exceptions ]]; then
+    exc_path="$WORKTREE/.github/flow-exceptions"
+  fi
+
+  if [[ -n $base ]]; then
+    while IFS= read -r sha; do
+      [[ -n $sha ]] || continue
+      if (( ${#mains[@]} > 0 )) && in_any_main "$sha" "${mains[@]}"; then
+        continue
+      fi
+      count=$((count + 1))
+      if [[ -z $first ]]; then
+        subject="$(git -c log.showSignature=false log -1 --no-color --format=%s "$sha")"
+        first="$(short "$sha") \"$subject\""
+      fi
+    done < <(flow_non_merge_dev_commits "$base" "$local_oid" "$exc_path")
+  fi
+
+  if (( count )); then
+    if (( count > 1 )); then more=" and $((count - 1)) more"; fi
+    fail 'non-merge commit on dev' "$first$more on dev's first-parent line is not a merge commit (and not in .github/flow-exceptions); merge work branches with git merge --no-ff <branch>"
+    return 0
+  fi
+
+  if [[ -n $WORKTREE && -x $WORKTREE/scripts/verify ]]; then
+    verify_script="$WORKTREE/scripts/verify"
+  elif [[ -x $REPO_ROOT/scripts/verify ]]; then
+    verify_script="$REPO_ROOT/scripts/verify"
+  fi
+  if [[ -n $verify_script ]]; then
+    if ! "$verify_script" </dev/null; then
+      fail 'verify' "scripts/verify failed; fix errors before pushing dev"
+    fi
+  fi
+}
+
+check_branch() {
+  local name=$1 oid=$2 rc=0
+  local args=(--branch "$name" --head "$oid")
+
+  if is_null_oid "$oid"; then return 0; fi
+
+  if [[ $name == hotfix/* ]]; then
+    args+=(--target main)
+  elif flow_work_dev_ok "$name"; then
+    args+=(--target dev)
+  fi
+
+  bash "$REPO_ROOT/scripts/flow-check" "${args[@]}" </dev/null || rc=$?
+  case $rc in
+    0) ;;
+    64)
+      fail 'flow check' "flow-check could not run for $name (see lines above); if origin/main is missing, run git fetch origin"
+      ;;
+    *)
+      fail 'flow check' "$name failed flow-check (see lines above); fix the branch and push again"
+      ;;
+  esac
+}
+
+main() {
+  local _local_ref local_oid remote_ref remote_oid
+  while read -r _local_ref local_oid remote_ref remote_oid; do
+    [[ -n ${remote_ref-} ]] || continue
+    case $remote_ref in
+      refs/heads/main) check_main ;;
+      refs/heads/dev) check_dev "$local_oid" "$remote_oid" ;;
+      refs/heads/*) check_branch "${remote_ref#refs/heads/}" "$local_oid" ;;
+    esac
+  done
+  exit "$FAILED"
+}
+
+main

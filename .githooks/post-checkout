@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# post-checkout: warns loudly on stderr when a new feature|fix|chore|docs branch was cut from main
+# while dev is strictly ahead of HEAD. Always exits 0.
+set -Eeuo pipefail
+trap 'exit 0' ERR
+export LC_ALL=C
+
+readonly SCRIPT=post-checkout
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[[ -r $REPO_ROOT/scripts/lib/flow.sh ]] || exit 0
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/flow.sh"
+
+on_any() {
+  local commit=$1 ref
+  shift
+  for ref in "$@"; do
+    if git merge-base --is-ancestor "$commit" "$ref"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+main() {
+  local branch reason commit ref dev_sha ahead_ref=''
+  local mains=() devs=()
+
+  if [[ ${3-} != 1 ]]; then return 0; fi
+  branch="$(git symbolic-ref --short -q HEAD)" || return 0
+  case $branch in
+    feature/* | fix/* | chore/* | docs/*) ;;
+    *) return 0 ;;
+  esac
+
+  reason="$(git log -g -1 --format=%gs "refs/heads/$branch" 2>/dev/null)" || return 0
+  if [[ $reason != 'branch: Created from '* ]]; then return 0; fi
+
+  commit="$(git rev-parse --verify --quiet 'HEAD^{commit}')" || return 0
+
+  while IFS= read -r ref; do
+    [[ -n $ref ]] && mains+=("$ref")
+  done < <(flow_live_refs refs/remotes/origin/main refs/heads/main)
+  while IFS= read -r ref; do
+    [[ -n $ref ]] && devs+=("$ref")
+  done < <(flow_live_refs refs/remotes/origin/dev refs/heads/dev)
+
+  if (( ${#mains[@]} == 0 || ${#devs[@]} == 0 )); then return 0; fi
+  if ! on_any "$commit" "${mains[@]}"; then return 0; fi
+
+  for ref in "${devs[@]}"; do
+    dev_sha="$(git rev-parse --verify --quiet "$ref^{commit}")" || continue
+    if [[ $commit != "$dev_sha" && -n "$(git rev-list -1 "$commit..$dev_sha")" ]]; then
+      ahead_ref=$ref
+      break
+    fi
+  done
+
+  if [[ -n $ahead_ref ]]; then
+    printf '%s: warning: %s starts at %s on main while %s is ahead.\n' "$SCRIPT" "$branch" "${commit:0:7}" "$ahead_ref" >&2
+    printf '%s: warning: Work branches (feature|fix|chore|docs) should be cut from dev, not main.\n' "$SCRIPT" >&2
+    printf '%s: warning: Recreate it from dev: git fetch origin dev && git switch -C %s origin/dev\n' "$SCRIPT" "$branch" >&2
+  fi
+}
+
+main "$@"
+exit 0

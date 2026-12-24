@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# install-hooks: configures local git hooks and merge/pull settings for this repository and its worktrees.
+#
+#   install-hooks [--quiet]
+#
+# Resolves the main checkout root via git rev-parse --path-format=absolute --git-common-dir, sets
+# core.hooksPath to <main-root>/.githooks, branch.dev.mergeoptions to --no-ff, and pull.ff to only,
+# and restores +x on every file in <main-root>/.githooks/.
+#
+# Exit status: 0 on success, 1 if the repository or .githooks directory is invalid, 64 on usage error.
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=install-hooks
+
+fail() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  exit 1
+}
+
+usage_error() {
+  printf '%s: usage: %s (%s [--quiet])\n' "$SCRIPT" "$1" "$SCRIPT" >&2
+  exit 64
+}
+
+usage() {
+  sed -n -e '1d' -e '/^#/!q' -e 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+}
+
+main() {
+  local quiet=0 src script_dir common_dir main_root hooks_dir hook found=0 changed=0
+  local cur_hooks='' cur_merge='' cur_pull='' key val
+
+  while (( $# )); do
+    case $1 in
+      -q | --quiet)
+        quiet=1
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        usage_error "unknown argument '$1'"
+        ;;
+    esac
+  done
+
+  src=${BASH_SOURCE[0]}
+  if [[ $src == */* ]]; then
+    script_dir=${src%/*}
+    [[ -n $script_dir ]] || script_dir='/'
+  else
+    script_dir='.'
+  fi
+  common_dir="$(git -C "$script_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ||
+    fail repository "$script_dir is not inside a git repository"
+  main_root=${common_dir%/*}
+  [[ -n $main_root ]] || main_root='/'
+  hooks_dir="$main_root/.githooks"
+
+  [[ -d $hooks_dir ]] || fail hooks "$hooks_dir does not exist"
+
+  for hook in "$hooks_dir"/*; do
+    [[ -f $hook ]] || continue
+    found=1
+    if [[ ! -x $hook ]]; then
+      chmod +x "$hook"
+      changed=1
+    fi
+  done
+  (( found )) || fail hooks "$hooks_dir holds no hooks"
+
+  while IFS=' ' read -r key val; do
+    case $key in
+      core.hookspath) cur_hooks=$val ;;
+      branch.dev.mergeoptions) cur_merge=$val ;;
+      pull.ff) cur_pull=$val ;;
+    esac
+  done < <(git -C "$main_root" config --local --get-regexp '^(core\.hookspath|branch\.dev\.mergeoptions|pull\.ff)$' 2>/dev/null || true)
+
+  if [[ $cur_hooks != "$hooks_dir" ]]; then
+    git -C "$main_root" config --local core.hooksPath "$hooks_dir"
+    changed=1
+  fi
+  if [[ $cur_merge != '--no-ff' ]]; then
+    git -C "$main_root" config --local branch.dev.mergeoptions '--no-ff'
+    changed=1
+  fi
+  if [[ $cur_pull != 'only' ]]; then
+    git -C "$main_root" config --local pull.ff 'only'
+    changed=1
+  fi
+
+  if (( quiet )); then
+    return 0
+  fi
+
+  if (( changed )); then
+    printf '%s: configured hooks at %s (branch.dev.mergeoptions=--no-ff, pull.ff=only)\n' "$SCRIPT" "$hooks_dir"
+  else
+    printf '%s: already configured at %s\n' "$SCRIPT" "$hooks_dir"
+  fi
+}
+
+main "$@"

@@ -1,0 +1,74 @@
+name: after-the-fact
+
+# Post-push alarm for main. Opens or updates a priority:p0 issue whenever a commit
+# reaches main outside a checked pull request from dev or hotfix/*.
+#
+# Run manually with 40-hex commit SHAs:
+#   gh workflow run after-the-fact.yml -f before=<sha> -f after=<sha>
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      before:
+        description: The commit main pointed at before the push (40 hex digits)
+        required: true
+        type: string
+      after:
+        description: The commit main points at now (40 hex digits)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: after-the-fact
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  after-the-fact:
+    name: after-the-fact
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Check out full history of main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Judge push to main using trusted prior copy of alarm script
+        env:
+          BEFORE: ${{ github.event.before || inputs.before }}
+          AFTER: ${{ github.event.after || inputs.after }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          judge_dir="$RUNNER_TEMP/judge"
+          mkdir -p "$judge_dir/lib"
+
+          if [[ ! $BEFORE =~ ^0+$ ]] && git cat-file -e "$BEFORE:scripts/after-the-fact" 2>/dev/null; then
+            git show "$BEFORE:scripts/after-the-fact" >"$judge_dir/after-the-fact"
+            if git cat-file -e "$BEFORE:scripts/lib/flow.sh" 2>/dev/null; then
+              git show "$BEFORE:scripts/lib/flow.sh" >"$judge_dir/lib/flow.sh"
+            elif [[ -f scripts/lib/flow.sh ]]; then
+              cp scripts/lib/flow.sh "$judge_dir/lib/flow.sh"
+            fi
+            chmod +x "$judge_dir/after-the-fact"
+            JUDGE_SCRIPT="$judge_dir/after-the-fact"
+          else
+            JUDGE_SCRIPT="scripts/after-the-fact"
+          fi
+
+          bash "$JUDGE_SCRIPT" "$BEFORE" "$AFTER"

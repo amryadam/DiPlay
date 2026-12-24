@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# flow-check: validates branch naming, PR target, dev merge commits, hotfix rules, and alarm files.
+#
+#   flow-check [--branch NAME] [--head REV] [--target main|dev] [--main REF] [--dev REF]
+#
+#   --branch  branch name to validate (default: checked-out branch)
+#   --head    commit revision to validate (default: HEAD)
+#   --target  PR target branch: main or dev (optional)
+#   --main    ref for main (default: origin/main)
+#   --dev     ref for dev (default: origin/dev)
+#
+# Exit status: 0 when valid, 1 when a rule fails ("flow-check: RULE: DETAIL" on stderr),
+# 64 on usage or ref resolution errors.
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=flow-check
+readonly SEP=$'\x1f'
+
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/flow.sh"
+
+FAILED=0
+TMP_EXC=''
+trap '[[ -z ${TMP_EXC-} ]] || rm -f "$TMP_EXC"' EXIT
+
+fail() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  FAILED=1
+}
+
+warn() {
+  printf '%s: warning: %s\n' "$SCRIPT" "$1" >&2
+}
+
+cannot() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  exit 64
+}
+
+usage() {
+  sed -n -e '1d' -e '/^#/!q' -e 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+}
+
+resolve() {
+  git rev-parse --verify --quiet "$1^{commit}"
+}
+
+in_list() {
+  [[ $'\n'$1$'\n' == *$'\n'"$2"$'\n'* ]]
+}
+
+short() {
+  printf '%s' "${1:0:7}"
+}
+
+and_more() {
+  if (( $1 > 1 )); then printf ' and %d more' $(( $1 - 1 )); fi
+}
+
+BRANCH='' HEAD_REV=HEAD TARGET='' MAIN_REF=origin/main DEV_REF=origin/dev
+BRANCH_GIVEN=0 DEV_GIVEN=0
+
+parse_arguments() {
+  while (( $# )); do
+    case $1 in
+      --branch | --head | --target | --main | --dev)
+        (( $# >= 2 )) || cannot usage "$1 needs a value"
+        [[ -n $2 && $2 != -* ]] || cannot usage "$1 needs a non-empty value not starting with -"
+        case $1 in
+          --branch) BRANCH=$2 BRANCH_GIVEN=1 ;;
+          --head) HEAD_REV=$2 ;;
+          --target) TARGET=$2 ;;
+          --main) MAIN_REF=$2 ;;
+          --dev) DEV_REF=$2 DEV_GIVEN=1 ;;
+        esac
+        shift 2
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        cannot usage "unknown argument '$1'; options are --branch, --head, --target, --main, and --dev"
+        ;;
+    esac
+  done
+  if [[ -n $TARGET && $TARGET != main && $TARGET != dev ]]; then
+    cannot usage "--target must be 'main' or 'dev', got '$TARGET'"
+  fi
+}
+
+# Rule 1: Branch name & PR target
+check_name_and_target() {
+  case $TARGET in
+    main)
+      if [[ $BRANCH == dev ]]; then
+        return 0
+      elif [[ $BRANCH == hotfix/* ]]; then
+        if ! flow_branch_ok "$BRANCH"; then
+          fail 'branch name' "'$BRANCH' must be hotfix/[<issue>-]<lower-case-words> (e.g. hotfix/42-fix-crash)"
+        fi
+      else
+        fail 'pull request target' "only dev or a hotfix/* branch may target main (got '$BRANCH')"
+      fi
+      ;;
+    dev)
+      if [[ $BRANCH == main || $BRANCH == dev || $BRANCH == hotfix/* ]]; then
+        fail 'pull request target' "only feature/*, fix/*, chore/*, or docs/* branches may target dev (got '$BRANCH')"
+      elif ! flow_work_dev_ok "$BRANCH"; then
+        fail 'branch name' "'$BRANCH' must be <feature|fix|chore|docs>/[<issue>-]<lower-case-words> (e.g. feature/42-export-users)"
+      fi
+      ;;
+    '')
+      if [[ $BRANCH == dev ]]; then
+        return 0
+      elif ! flow_branch_ok "$BRANCH"; then
+        fail 'branch name' "'$BRANCH' must be <feature|fix|chore|docs|hotfix>/[<issue>-]<lower-case-words> (e.g. feature/42-export-users)"
+      fi
+      ;;
+  esac
+}
+
+# Rule 2: Merge commits on dev
+check_dev_merge_commits() {
+  local exc_path='' toplevel='' current_head='' sha count=0 first='' subject
+  toplevel="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  current_head="$(git rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null || true)"
+
+  if [[ -n $toplevel && -r $toplevel/.github/flow-exceptions && $HEAD_SHA == "$current_head" ]]; then
+    exc_path="$toplevel/.github/flow-exceptions"
+  elif git cat-file -e "$HEAD_SHA:.github/flow-exceptions" 2>/dev/null; then
+    TMP_EXC="$(mktemp "${TMPDIR:-/tmp}/flow-check-exc.XXXXXX")"
+    git show "$HEAD_SHA:.github/flow-exceptions" >"$TMP_EXC"
+    exc_path="$TMP_EXC"
+  elif [[ -n $toplevel && -r $toplevel/.github/flow-exceptions ]]; then
+    exc_path="$toplevel/.github/flow-exceptions"
+  fi
+
+  while IFS= read -r sha; do
+    [[ -n $sha ]] || continue
+    count=$((count + 1))
+    if [[ -z $first ]]; then
+      subject="$(git -c log.showSignature=false log -1 --no-color --format=%s "$sha")"
+      first="$(short "$sha") \"$subject\""
+    fi
+  done < <(flow_non_merge_dev_commits "$MAIN_SHA" "$HEAD_SHA" "$exc_path")
+
+  if (( count )); then
+    fail 'dev merge commits' "$first$(and_more "$count") on dev's first-parent line is not a merge commit and not listed in .github/flow-exceptions"
+  fi
+}
+
+# Rule 3: Hotfix start & no dev in hotfix
+check_hotfix() {
+  local base='' commit newest='' rc=0 newest_sha range on_dev='' dev_new dsha
+  local sha parents subject _p1 second_parent _rest dev_count=0 dev_first=''
+
+  while IFS= read -r commit; do
+    if git merge-base --is-ancestor "$commit" "$MAIN_SHA"; then
+      base=$commit
+      break
+    fi
+  done < <(git rev-list --first-parent "$HEAD_SHA")
+
+  if [[ -z $base ]]; then
+    fail 'hotfix start' "$BRANCH shares no history with $MAIN_REF; start it at the newest stable tag (or $MAIN_REF)"
+  else
+    newest="$(flow_newest_tag "$MAIN_SHA..$HEAD_SHA")" || rc=$?
+    case $rc in
+      0)
+        newest_sha="$(resolve "refs/tags/$newest")"
+        if [[ $base != "$newest_sha" ]]; then
+          fail 'hotfix start' "$BRANCH starts at $(short "$base"), not at newest stable tag $newest ($(short "$newest_sha"))"
+        fi
+        ;;
+      1)
+        if [[ $base != "$MAIN_SHA" ]]; then
+          fail 'hotfix start' "$BRANCH starts at $(short "$base"), not at $MAIN_REF ($(short "$MAIN_SHA"))"
+        fi
+        ;;
+      *)
+        cannot git "could not list version tags"
+        ;;
+    esac
+  fi
+
+  range="$(git rev-list "$MAIN_SHA..$HEAD_SHA")"
+  [[ -n $range ]] || return 0
+
+  if [[ -n $DEV_SHA ]]; then
+    dev_new="$(git rev-list "$MAIN_SHA..$DEV_SHA")"
+    if [[ -n $dev_new ]]; then
+      while IFS= read -r dsha; do
+        if in_list "$dev_new" "$dsha"; then
+          on_dev+="$dsha"$'\n'
+        fi
+      done < <(git rev-list --first-parent "$DEV_SHA" --not "$MAIN_SHA")
+    fi
+  fi
+
+  while IFS=$SEP read -r sha parents subject; do
+    second_parent=''
+    read -r _p1 second_parent _rest <<<"$parents" || true
+    if { [[ -n $second_parent ]] && flow_is_dev_merge_subject "$subject"; } || { [[ -n $on_dev ]] && in_list "$on_dev" "$sha"; }; then
+      dev_count=$((dev_count + 1))
+      if [[ -z $dev_first ]]; then
+        dev_first="$(short "$sha") \"$subject\""
+      fi
+    fi
+  done < <(git -c log.showSignature=false log --no-color --format="%H$SEP%P$SEP%s" "$MAIN_SHA..$HEAD_SHA")
+
+  if (( dev_count )); then
+    fail 'dev in hotfix' "$BRANCH contains $dev_first$(and_more "$dev_count") from dev's history; hotfix branches must not include dev"
+  fi
+}
+
+# Rule 4: Alarm files non-empty at HEAD
+check_alarm_files() {
+  local path obj_type size
+  for path in '.github/workflows/after-the-fact.yml' 'scripts/after-the-fact'; do
+    if ! obj_type="$(git cat-file -t "$HEAD_SHA:$path" 2>/dev/null)" || [[ $obj_type != blob ]]; then
+      fail 'alarm file' "$path is missing at $(short "$HEAD_SHA"); alarm files must exist and be non-empty"
+      continue
+    fi
+    size="$(git cat-file -s "$HEAD_SHA:$path" 2>/dev/null || echo 0)"
+    if [[ ! $size =~ ^[0-9]+$ ]] || (( size == 0 )); then
+      fail 'alarm file' "$path is empty (0 bytes) at $(short "$HEAD_SHA"); alarm files must not be blanked"
+    fi
+  done
+}
+
+main() {
+  parse_arguments "$@"
+  git rev-parse --git-dir >/dev/null 2>&1 || cannot usage "not inside a git repository"
+
+  if (( ! BRANCH_GIVEN )); then
+    BRANCH="$(git symbolic-ref --short -q HEAD)" || cannot usage "HEAD is detached, so the branch is unknown; pass --branch"
+  fi
+
+  MAIN_SHA="$(resolve "$MAIN_REF")" || cannot ref "cannot find $MAIN_REF; fetch it, or pass --main REF"
+  HEAD_SHA="$(resolve "$HEAD_REV")" || cannot ref "cannot find $HEAD_REV; pass --head REV"
+  DEV_SHA=''
+  if ! DEV_SHA="$(resolve "$DEV_REF")"; then
+    if (( DEV_GIVEN )); then
+      cannot ref "cannot find $DEV_REF; pass an existing ref with --dev"
+    fi
+    warn "cannot find $DEV_REF, so dev's first-parent line is not checked; fetch it or pass --dev REF"
+  fi
+
+  check_name_and_target
+  if [[ $BRANCH == dev ]]; then
+    check_dev_merge_commits
+  elif [[ $BRANCH == hotfix/* ]]; then
+    check_hotfix
+  fi
+  check_alarm_files
+  exit "$FAILED"
+}
+
+main "$@"

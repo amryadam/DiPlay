@@ -1,0 +1,446 @@
+#!/usr/bin/env bash
+# after-the-fact: post-push alarm that runs after each push to main and opens (or comments on)
+# a priority:p0 issue when anything reached main outside a checked pull request.
+#
+#   after-the-fact BEFORE AFTER
+#
+#   BEFORE  the commit main pointed at before the push, a full 40-hex id (all zeros when main was created)
+#   AFTER   the commit main points at now, a full 40-hex id
+#
+# Rules enforced on every commit on AFTER's first-parent line since the last judged base:
+#   - main was not rewritten (BEFORE is an ancestor of AFTER)
+#   - each commit is the merge commit of a merged pull request into main from this repository (not a fork)
+#   - the pull request's head branch is `dev` or matches `^hotfix/([0-9]+-)?[a-z0-9]+(-[a-z0-9]+)*$`
+#   - the merge commit's second parent equals the PR's head SHA and GitHub made & signed it
+#   - the newest pull_request run of .github/workflows/flow.yml on that PR's head SHA & branch
+#     from this repository has a job named `checks` that concluded `success`
+#   - alarm files (.github/workflows/after-the-fact.yml, scripts/after-the-fact) were not removed
+#     and later restored to dodge judging
+#
+# Gap recovery: looks up the newest completed push run of .github/workflows/after-the-fact.yml on
+# main that concluded success and uses the older of BEFORE and that run's head commit (when on
+# AFTER's first-parent line), regardless of whether alarm files changed since.
+#
+# Exit status:
+#   0  the push was judged (whether or not an alarm issue was opened or commented on)
+#   1  an alarm was required but opening or commenting on the issue failed
+#  64  the push cannot be judged (bad arguments, missing git commits, missing gh/jq, non-main default branch, API error)
+
+# Single-quoted jq programs and Markdown backticks are intentional.
+# shellcheck disable=SC2016
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=after-the-fact
+readonly WORKFLOW=.github/workflows/after-the-fact.yml
+readonly FLOW_WORKFLOW=.github/workflows/flow.yml
+readonly ALARM_FILES=".github/workflows/after-the-fact.yml scripts/after-the-fact"
+readonly HOTFIX_BRANCH_RE='^hotfix/([0-9]+-)?[a-z0-9]+(-[a-z0-9]+)*$'
+readonly REQUIRED_CHECKS=checks
+readonly ALARM_LABEL=priority:p0
+readonly MAX_COMMITS=50
+readonly LOOKUP_TRIES=3
+readonly BODY_LIMIT=40
+
+LOOKUP_WAIT=${AFTER_THE_FACT_WAIT:-5}
+FOUND=0
+FIRST_BAD='' REMOVAL_SHA='' BAD_COUNT=0
+BODY_COMMITS='' BODY_OTHER='' BODY_NOTES=''
+ERR_FILE='' REPO='' GITHUB_ANSWER='' ANSWER_FIELD='' PULL_REQUEST=''
+BEFORE_SHA='' AFTER_SHA='' START_SHA='' BASE_SHA=''
+BEFORE_ARG='' AFTER_ARG=''
+
+trap 'if [[ -n ${ERR_FILE-} ]]; then rm -f "$ERR_FILE"; fi' EXIT
+
+# --- output ---
+
+problem() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  FOUND=1
+}
+
+commit_problem() {
+  local sha=$1 subject line
+  problem "$2" "$(short "$sha"): $3"
+  if [[ -z $FIRST_BAD ]]; then FIRST_BAD=$sha; fi
+  BAD_COUNT=$((BAD_COUNT + 1))
+  subject="$(git -c log.showSignature=false log -1 --no-color --format=%s "$sha")"
+  line="- \`$sha\` \"$subject\": $3"$'\n'
+  if (( BAD_COUNT <= BODY_LIMIT )); then
+    BODY_COMMITS+=$line
+  elif (( BAD_COUNT == BODY_LIMIT + 1 )); then
+    BODY_COMMITS+="- and more, which the run log lists"$'\n'
+  fi
+}
+
+note() {
+  printf '%s: %s\n' "$SCRIPT" "$1"
+  BODY_NOTES+="- $1"$'\n'
+}
+
+cannot() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  exit 64
+}
+
+usage() {
+  sed -n -e '1d' -e '/^#/!q' -e 's/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+}
+
+# --- helpers ---
+
+short() {
+  printf '%s' "${1:0:7}"
+}
+
+resolve() {
+  git rev-parse --verify --quiet "$1^{commit}"
+}
+
+in_list() {
+  [[ $'\n'$1$'\n' == *$'\n'"$2"$'\n'* ]]
+}
+
+one_line() {
+  tr '\n' ' ' <"$1" | sed 's/ *$//'
+}
+
+# github PATH: stores GitHub API response in GITHUB_ANSWER (called directly, never inside $(...)).
+github() {
+  local api="repos/$REPO"
+  if [[ -n $1 ]]; then api+="/$1"; fi
+  if ! GITHUB_ANSWER="$(gh api "$api" 2>"$ERR_FILE")"; then
+    cannot github "cannot read ${1:-the repository} from GitHub: $(one_line "$ERR_FILE")"
+  fi
+}
+
+answer_field() {
+  local what=$1
+  shift
+  if ! ANSWER_FIELD="$(jq -r "$@" <<<"$GITHUB_ANSWER" 2>"$ERR_FILE")"; then
+    cannot github "the answer for $what is not what the API documents: $(one_line "$ERR_FILE")"
+  fi
+}
+
+resolve_repo() {
+  REPO=${GITHUB_REPOSITORY-}
+  if [[ -z $REPO ]]; then
+    if ! REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>"$ERR_FILE")"; then
+      cannot github "cannot tell which repository this is, and GITHUB_REPOSITORY is not set: $(one_line "$ERR_FILE")"
+    fi
+  fi
+  [[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+    cannot repository "'$REPO' is not a repository name of the form OWNER/NAME"
+}
+
+check_default_branch() {
+  github ''
+  answer_field repository '.default_branch // "none"'
+  [[ $ANSWER_FIELD == main ]] ||
+    cannot 'default branch' "the default branch of $REPO is $ANSWER_FIELD, not main; GitHub lists the merged pull request of a commit only for commits on the default branch, so until main is the default branch the alarm cannot tell a pull request merge from a direct push"
+}
+
+# --- where judging starts ---
+
+# choose_start: exits 0 as a first run ONLY when WORKFLOW never existed in BEFORE's history.
+# If any file in ALARM_FILES existed earlier in BEFORE's history but is missing from BEFORE,
+# walks START_SHA back to the parent of its removal commit and records the removal.
+choose_start() {
+  local path removal parent
+  START_SHA=$BEFORE_SHA
+
+  if [[ -z "$(git log -1 --format=%H "$BEFORE_SHA" -- "$WORKFLOW")" ]]; then
+    printf '%s: first run: %s never held %s, so this push brought the alarm in and is not judged\n' \
+      "$SCRIPT" "$(short "$BEFORE_SHA")" "$WORKFLOW"
+    exit 0
+  fi
+
+  for path in $ALARM_FILES; do
+    if [[ -z "$(git log -1 --format=%H "$BEFORE_SHA" -- "$path")" ]]; then
+      continue
+    fi
+    if ! git cat-file -e "$BEFORE_SHA:$path" 2>/dev/null; then
+      removal="$(git log -1 --first-parent -m --format=%H "$BEFORE_SHA" -- "$path")"
+      if [[ -z $removal ]]; then
+        removal="$(git log -1 --format=%H "$BEFORE_SHA" -- "$path")"
+      fi
+      if [[ -z $REMOVAL_SHA ]]; then
+        REMOVAL_SHA=$removal
+      fi
+      problem 'alarm removed' "$path was removed by $(short "$removal") and was missing at $(short "$BEFORE_SHA") before being restored"
+      BODY_OTHER+="- alarm file removed: \`$path\` was removed by \`$removal\` and was missing at \`$BEFORE_SHA\`"$'\n'
+      if parent="$(git rev-parse --verify --quiet "$removal^")"; then
+        if git merge-base --is-ancestor "$parent" "$START_SHA"; then
+          START_SHA=$parent
+        fi
+        note "$path was removed by $(short "$removal") and is missing from $(short "$BEFORE_SHA"), so the alarm did not run for the pushes in between; everything after $(short "$parent") is judged"
+      fi
+    fi
+  done
+}
+
+# fill_gap: sets BASE_SHA to the older of START_SHA and the head of the newest completed push
+# run of after-the-fact.yml on main that concluded success (when on AFTER's first-parent line).
+# Does NOT skip gap recovery when alarm files changed since that run.
+fill_gap() {
+  local head
+  BASE_SHA=$START_SHA
+  github "actions/workflows/${WORKFLOW##*/}/runs?branch=main&event=push&status=completed&per_page=100"
+  answer_field "the runs of the alarm" \
+    '[.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .status == "completed" and .conclusion == "success")] | sort_by(.id) | .[-1].head_sha // empty'
+  head=$ANSWER_FIELD
+  [[ -n $head ]] || return 0
+  resolve "$head" >/dev/null || return 0
+  in_list "$(git rev-list --first-parent "$AFTER_SHA")" "$head" || return 0
+  git merge-base --is-ancestor "$head" "$START_SHA" || return 0
+  BASE_SHA=$head
+  if [[ $BASE_SHA != "$START_SHA" ]]; then
+    note "the last run of the alarm that judged main ended at $(short "$head"), before $(short "$START_SHA"), so the pushes in between, whose runs failed, were cancelled or could not judge, are judged now"
+  fi
+}
+
+# --- the rules ---
+
+# pull_request_of SHA TRIES: sets PULL_REQUEST to "NUMBER<tab>HEAD_SHA<tab>HEAD_REF<tab>SAME_REPO<tab>HEAD_REPO"
+# for the merged PR into main whose merge_commit_sha is SHA, or empty if none after TRIES attempts.
+pull_request_of() {
+  local attempt=1
+  while :; do
+    github "commits/$1/pulls"
+    answer_field "commits/$1/pulls" --arg sha "$1" --arg repo "$REPO" \
+      '[.[] | select(.merged_at != null and .merge_commit_sha == $sha and .base.ref == "main")] | .[0] |
+       if . == null then empty
+       else
+         ((.head.repo.full_name // "") as $hr |
+          (($hr | ascii_downcase) == ($repo | ascii_downcase)) as $same |
+          "\(.number)\u001f\(.head.sha // "")\u001f\(.head.ref // "")\u001f\($same)\u001f\($hr)")
+       end'
+    PULL_REQUEST=$ANSWER_FIELD
+    if [[ -n $PULL_REQUEST ]] || (( attempt >= $2 )); then return 0; fi
+    attempt=$((attempt + 1))
+    sleep "$LOOKUP_WAIT"
+  done
+}
+
+judge_merge() {
+  local second reasons=''
+  second="$(git rev-parse --verify --quiet "$1^2")" || second=none
+  if [[ $second != "$3" ]]; then
+    reasons="its second parent is $(short "$second"), not the head $(short "$3") of pull request #$2"
+  fi
+  github "commits/$1"
+  answer_field "commits/$1" \
+    '(.commit.committer.name // "") + " <" + (.commit.committer.email // "") + ">, signature verified: " + ((.commit.verification.verified // false) | tostring)'
+  if [[ $ANSWER_FIELD != 'GitHub <noreply@github.com>, signature verified: true' ]]; then
+    reasons+="${reasons:+; }GitHub did not make it as a merge (committer and signature: $ANSWER_FIELD)"
+  fi
+  ANSWER_FIELD=$reasons
+}
+
+judge_checks() {
+  local run_id name failing=''
+  github "actions/runs?head_sha=$1&event=pull_request&per_page=100"
+  answer_field "the runs on $(short "$1")" --arg flow "$FLOW_WORKFLOW" --arg head "$1" --arg ref "$2" --arg repo "$REPO" \
+    '[.workflow_runs[] | select(.event == "pull_request" and .head_sha == $head and .head_branch == $ref
+       and ((.path // "") | split("@")[0]) == $flow
+       and ((.head_repository.full_name // "") | ascii_downcase) == ($repo | ascii_downcase))] | sort_by(.id) | .[-1].id // empty'
+  run_id=$ANSWER_FIELD
+  if [[ -z $run_id ]]; then
+    ANSWER_FIELD="it has no pull_request run of $FLOW_WORKFLOW from branch $2 of $REPO on its head"
+    return 0
+  fi
+  github "actions/runs/$run_id/jobs?filter=latest&per_page=100"
+  for name in $REQUIRED_CHECKS; do
+    answer_field "the jobs of run $run_id" --arg n "$name" \
+      '[.jobs[] | select(.name == $n or .name == "\($n) / \($n)")] | .[-1] | if . == null then "missing" else (.conclusion // .status) end'
+    if [[ $ANSWER_FIELD != success ]]; then
+      failing+="${failing:+, }$name ($ANSWER_FIELD)"
+    fi
+  done
+  ANSWER_FIELD=$failing
+}
+
+judge_commit() {
+  local sha=$1 number head ref same_repo head_repo tries=1 reasons
+  if [[ $sha == "$AFTER_SHA" ]]; then tries=$LOOKUP_TRIES; fi
+  pull_request_of "$sha" "$tries"
+  if [[ -z $PULL_REQUEST ]]; then
+    commit_problem "$sha" 'pull request' "it is not the merge commit of a merged pull request into main, so it was pushed to main directly"
+    return 0
+  fi
+
+  IFS=$'\x1f' read -r number head ref same_repo head_repo <<<"$PULL_REQUEST"
+  [[ $head =~ ^[0-9a-f]{40}$ && -n $ref ]] ||
+    cannot github "pull request #$number has no head commit and branch in the answer for commits/$sha/pulls"
+
+  if [[ $same_repo != true ]]; then
+    commit_problem "$sha" 'head branch' "pull request #$number came from '${head_repo:-unknown}' instead of '$REPO' (fork pull requests cannot merge directly into main)"
+    return 0
+  fi
+
+  if [[ $ref != dev && ! $ref =~ $HOTFIX_BRANCH_RE ]]; then
+    commit_problem "$sha" 'head branch' "pull request #$number merged branch '$ref' into main; only 'dev' or 'hotfix/*' may target main"
+    return 0
+  fi
+
+  judge_merge "$sha" "$number" "$head"
+  reasons=$ANSWER_FIELD
+  if [[ -n $reasons ]]; then
+    commit_problem "$sha" 'pull request' "it is the merge commit of pull request #$number on GitHub's list, but $reasons"
+    return 0
+  fi
+
+  judge_checks "$head" "$ref"
+  reasons=$ANSWER_FIELD
+  if [[ -n $reasons ]]; then
+    commit_problem "$sha" checks "pull request #$number, whose head is $(short "$head"), has not passed: $reasons"
+  fi
+}
+
+judge_rewrite() {
+  if ! git merge-base --is-ancestor "$BEFORE_SHA" "$AFTER_SHA"; then
+    problem rewritten "$(short "$BEFORE_SHA") is not an ancestor of $(short "$AFTER_SHA"): main was force-pushed or reset, and commits that were on it may be gone"
+    BODY_OTHER+="- main was rewritten: \`$BEFORE_SHA\` is not an ancestor of \`$AFTER_SHA\`, so main was force-pushed or reset and commits that were on it may be gone"$'\n'
+  fi
+}
+
+# --- the alarm ---
+
+compose_findings() {
+  printf 'The commits after `%s` up to `%s` were judged.\n' "$BASE_SHA" "$AFTER_SHA"
+  printf 'The flow lets a commit reach main only as the merge commit of a checked pull request from `dev` or `hotfix/*`, and the alarm found otherwise.\n'
+  if [[ -n $BODY_COMMITS ]]; then
+    printf '\nThe commits at fault:\n\n%s' "$BODY_COMMITS"
+  fi
+  if [[ -n $BODY_OTHER ]]; then
+    printf '\n%s' "$BODY_OTHER"
+  fi
+  if [[ -n $BODY_NOTES ]]; then
+    printf '\nHow the range was chosen:\n\n%s' "$BODY_NOTES"
+  fi
+  if [[ -n ${GITHUB_SERVER_URL-} && -n ${GITHUB_RUN_ID-} ]]; then
+    printf '\nThe run that found it: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$REPO" "$GITHUB_RUN_ID"
+  fi
+}
+
+compose_body() {
+  compose_findings
+  printf '\nFind out who pushed it and why, then either revert it with a pull request or accept it and say so here, and close this issue.\n'
+}
+
+compose_comment() {
+  printf 'A later run judged a range that starts at or before the commit this issue is about, and found the following.\n\n'
+  compose_findings
+}
+
+comment_on_open_alarm() {
+  if ! gh issue comment "$1" --repo "$REPO" --body "$(compose_comment)" >/dev/null 2>"$ERR_FILE"; then
+    printf '%s: github: cannot comment on issue #%s with what this run found: %s\n' "$SCRIPT" "$1" "$(one_line "$ERR_FILE")" >&2
+    return 1
+  fi
+  printf '%s: alarm: issue #%s is already open for %s; commented on it with what this run found\n' \
+    "$SCRIPT" "$1" "$(short "${FIRST_BAD:-${REMOVAL_SHA:-$AFTER_SHA}}")" >&2
+}
+
+raise_alarm() {
+  local sha title listing open='' created
+  sha=${FIRST_BAD:-${REMOVAL_SHA:-$AFTER_SHA}}
+  title="Flow alarm: $(short "$sha") reached main outside a checked pull request"
+  if listing="$(gh issue list --repo "$REPO" --state open --label "$ALARM_LABEL" --limit 1000 --json number,title 2>"$ERR_FILE")" &&
+    open="$(jq -r --arg t "$title" '[.[] | select(.title == $t)] | .[0].number // empty' <<<"$listing" 2>>"$ERR_FILE")"; then
+    if [[ -n $open ]]; then
+      comment_on_open_alarm "$open"
+      return
+    fi
+  else
+    printf '%s: github: cannot list the open alarms, so the issue is opened without knowing whether one is: %s\n' "$SCRIPT" "$(one_line "$ERR_FILE")" >&2
+  fi
+  if ! created="$(gh issue create --repo "$REPO" --title "$title" --label "$ALARM_LABEL" --body "$(compose_body)" 2>"$ERR_FILE")"; then
+    printf '%s: github: cannot open the alarm issue: %s\n' "$SCRIPT" "$(one_line "$ERR_FILE")" >&2
+    return 1
+  fi
+  printf '%s: alarm: opened %s\n' "$SCRIPT" "$created" >&2
+}
+
+# --- arguments ---
+
+parse_arguments() {
+  local given=0
+  while (( $# )); do
+    case $1 in
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      -*)
+        cannot usage "unknown option '$1'; after-the-fact takes BEFORE and AFTER, the commits main pointed at before and after the push"
+        ;;
+      *)
+        given=$((given + 1))
+        case $given in
+          1) BEFORE_ARG=$1 ;;
+          2) AFTER_ARG=$1 ;;
+          *) cannot usage "too many arguments; after-the-fact takes BEFORE and AFTER, the commits main pointed at before and after the push" ;;
+        esac
+        shift
+        ;;
+    esac
+  done
+  (( given == 2 )) || cannot usage "after-the-fact takes BEFORE and AFTER, the commits main pointed at before and after the push"
+  [[ $BEFORE_ARG =~ ^[0-9a-f]{40}$ ]] || cannot usage "BEFORE must be a full 40-digit commit id (all zeros when the push created main), not '$BEFORE_ARG'"
+  [[ $AFTER_ARG =~ ^[0-9a-f]{40}$ ]] || cannot usage "AFTER must be a full 40-digit commit id, not '$AFTER_ARG'"
+}
+
+main() {
+  local sha total=0 new='' raised=0
+  parse_arguments "$@"
+  [[ $LOOKUP_WAIT =~ ^[0-9]+$ ]] || cannot usage "AFTER_THE_FACT_WAIT is '$LOOKUP_WAIT', and must be a number of seconds"
+  command -v jq >/dev/null 2>&1 || cannot usage "jq is needed and is not installed"
+  command -v gh >/dev/null 2>&1 || cannot usage "gh is needed and is not installed"
+  git rev-parse --git-dir >/dev/null 2>&1 || cannot usage "not inside a git repository"
+  ERR_FILE="$(mktemp)"
+
+  AFTER_SHA="$(resolve "$AFTER_ARG")" || cannot ref "cannot find $AFTER_ARG, the commit main points at now; fetch the history of main"
+  if [[ $BEFORE_ARG =~ ^0+$ ]]; then
+    printf '%s: first run: the push created main, so the alarm did not exist before it and nothing is judged\n' "$SCRIPT"
+    exit 0
+  fi
+  BEFORE_SHA="$(resolve "$BEFORE_ARG")" || cannot ref "cannot find $BEFORE_ARG, the commit main pointed at before the push; fetch it, or name another commit"
+
+  choose_start
+  if [[ $BEFORE_SHA == "$AFTER_SHA" && $START_SHA == "$BEFORE_SHA" ]]; then
+    printf '%s: nothing new: main did not move\n' "$SCRIPT"
+    exit 0
+  fi
+
+  resolve_repo
+  check_default_branch
+  fill_gap
+  judge_rewrite
+
+  new="$(git rev-list --first-parent --reverse "$AFTER_SHA" --not "$BASE_SHA")" ||
+    cannot git "cannot list the commits between $(short "$BASE_SHA") and $(short "$AFTER_SHA")"
+  if [[ -n $new ]]; then
+    total="$(printf '%s\n' "$new" | wc -l | tr -d ' ')"
+  fi
+
+  if (( total > MAX_COMMITS )); then
+    sha=${new%%$'\n'*}
+    commit_problem "$sha" 'pull request' "$total new commits are on the first-parent line of main since $(short "$BASE_SHA"), the last point the alarm judged, and more than $MAX_COMMITS are not looked up one by one, so none of them was checked; look at them by hand, or judge them in parts with gh workflow run after-the-fact.yml -f before=<older id> -f after=<newer id>"
+  else
+    while IFS= read -r sha; do
+      [[ -n $sha ]] || continue
+      judge_commit "$sha"
+    done <<<"$new"
+  fi
+
+  if (( FOUND )); then
+    raise_alarm || raised=1
+    if (( raised )); then exit 1; fi
+    printf '%s: judged %d new commit(s) on main; the alarm was raised\n' "$SCRIPT" "$total"
+  else
+    printf '%s: %d new commit(s) on main, each the merge commit of a checked pull request\n' "$SCRIPT" "$total"
+  fi
+}
+
+main "$@"

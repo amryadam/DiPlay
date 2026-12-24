@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# pre-merge-commit: refuses any merge into main and refuses merging dev (or its non-main history)
+# into a hotfix/* branch.
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=pre-merge-commit
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/flow.sh"
+
+merged_heads() {
+  local merge_head action=${GIT_REFLOG_ACTION-} word line fetch_head
+  merge_head="$(git rev-parse --git-path MERGE_HEAD)"
+  if [[ -f $merge_head && -s $merge_head ]]; then
+    cat "$merge_head"
+    return 0
+  fi
+  case $action in
+    'merge '*)
+      while IFS= read -r word; do
+        [[ $word == -* ]] && continue
+        git rev-parse --verify --quiet "$word^{commit}" || true
+      done < <(tr ' ' '\n' <<<"${action#merge }")
+      ;;
+    pull | 'pull '*)
+      fetch_head="$(git rev-parse --git-path FETCH_HEAD)"
+      [[ -f $fetch_head ]] || return 0
+      while IFS= read -r line; do
+        if [[ $line != *$'\t'not-for-merge$'\t'* ]]; then
+          printf '%s\n' "${line%%$'\t'*}"
+        fi
+      done <"$fetch_head"
+      ;;
+  esac
+}
+
+main() {
+  local branch head detail failed=0
+  local heads=()
+
+  branch="$(git symbolic-ref --short -q HEAD || true)"
+
+  if [[ $branch == main ]]; then
+    printf '%s: merge into main: direct merges into main are forbidden; open a PR from dev or hotfix/*. Undo with git merge --abort\n' "$SCRIPT" >&2
+    exit 1
+  fi
+
+  if [[ $branch != hotfix/* ]]; then
+    exit 0
+  fi
+
+  while IFS= read -r head; do
+    if [[ -n $head ]]; then heads+=("$head"); fi
+  done < <(merged_heads)
+  if (( ${#heads[@]} == 0 )); then exit 0; fi
+
+  while IFS= read -r detail; do
+    printf '%s: merge of dev: %s\n' "$SCRIPT" "$detail" >&2
+    failed=1
+  done < <(flow_hotfix_dev_merge_details "$branch" "${heads[@]}")
+  exit "$failed"
+}
+
+main "$@"

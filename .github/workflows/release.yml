@@ -1,0 +1,300 @@
+name: Release
+
+# Promotes the already-built commit image to a SemVer tag (and :latest when appropriate)
+# and creates or updates the corresponding GitHub Release without checking out the repo.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  packages: write
+  pull-requests: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/amryadam/diplay
+
+jobs:
+  promote-image:
+    name: promote-image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
+      is_latest: ${{ steps.promote.outputs.is_latest }}
+      is_prerelease: ${{ steps.promote.outputs.is_prerelease }}
+      hotfix_pr: ${{ steps.verify.outputs.hotfix_pr }}
+      hotfix_branch: ${{ steps.verify.outputs.hotfix_branch }}
+      tag: ${{ steps.verify.outputs.tag }}
+    steps:
+      - name: Verify release tag and tagged commit eligibility
+        id: verify
+        env:
+          REF: ${{ github.ref }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          if [[ $REF != refs/tags/v* ]]; then
+            echo "::error::Release workflow must run on a v* tag ref, got '$REF'."
+            exit 1
+          fi
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Tag '$TAG' is not a valid SemVer tag (vMAJOR.MINOR.PATCH[-prerelease])."
+            exit 1
+          fi
+
+          pulls_json="$(gh api "repos/$REPO/commits/$SHA/pulls")"
+
+          match="$(jq -r --arg sha "$SHA" --arg repo "$REPO" '
+            [
+              .[]
+              | select(.merged_at != null and .base.ref == "main")
+              | select(((.head.repo.full_name // "") | ascii_downcase) == ($repo | ascii_downcase))
+              | if (.head.ref == "dev" and .merge_commit_sha == $sha) then
+                  { kind: "dev_merge", pr: "", branch: "" }
+                elif ((.head.ref | test("^hotfix/")) and .merge_commit_sha == $sha) then
+                  { kind: "hotfix_merge", pr: "", branch: "" }
+                elif ((.head.ref | test("^hotfix/")) and .head.sha == $sha) then
+                  { kind: "hotfix_tip", pr: (.number | tostring), branch: .head.ref }
+                else
+                  empty
+                end
+            ]
+            | .[0] // empty
+            | "\(.kind)\u001f\(.pr)\u001f\(.branch)"
+          ' <<<"$pulls_json")"
+
+          if [[ -z $match ]]; then
+            echo "::error::Commit $SHA is not eligible for release: it must be the merge commit of a merged dev -> main or hotfix/* -> main PR, or the head commit of a merged hotfix/* -> main PR."
+            exit 1
+          fi
+
+          IFS=$'\x1f' read -r kind hotfix_pr hotfix_branch <<<"$match"
+          echo "Verified $TAG ($SHA) as $kind."
+          {
+            echo "tag=$TAG"
+            echo "hotfix_pr=$hotfix_pr"
+            echo "hotfix_branch=$hotfix_branch"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote commit image to release tag
+        id: promote
+        env:
+          TAG: ${{ steps.verify.outputs.tag }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+
+          lookup_digest() {
+            local ref=$1 out=''
+            if out="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$ref" 2>"$err_file")"; then
+              if [[ ! $out =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::Unexpected digest from lookup of $ref: '$out'"
+                return 1
+              fi
+              printf '%s\n' "$out"
+              return 0
+            fi
+            if grep -qiE '(: not found$|manifest[ _]unknown|name[ _]unknown)' "$err_file"; then
+              return 3
+            fi
+            cat "$err_file" >&2
+            echo "::error::Fail-closed registry lookup error for $ref"
+            return 1
+          }
+
+          source_ref="$IMAGE:$SHA"
+          target_ref="$IMAGE:$TAG"
+
+          if source_digest="$(lookup_digest "$source_ref")"; then
+            :
+          else
+            rc=$?
+            if [[ $rc -eq 3 ]]; then
+              echo "::error::Source image $source_ref does not exist yet. Let image.yml finish for $SHA and rerun this release workflow."
+            fi
+            exit 1
+          fi
+
+          need_tag=true
+          if existing_digest="$(lookup_digest "$target_ref")"; then
+            if [[ $existing_digest != "$source_digest" ]]; then
+              echo "::error::$target_ref already points to $existing_digest (not $source_digest); a release tag never moves."
+              exit 1
+            fi
+            echo "$target_ref already points to $source_digest; promotion is idempotent."
+            need_tag=false
+          else
+            rc=$?
+            if [[ $rc -ne 3 ]]; then
+              exit 1
+            fi
+          fi
+
+          if [[ $need_tag == true ]]; then
+            docker buildx imagetools create --prefer-index=false --tag "$target_ref" "$source_ref"
+            verified_digest="$(lookup_digest "$target_ref")"
+            if [[ $verified_digest != "$source_digest" ]]; then
+              echo "::error::Post-tag digest mismatch for $target_ref: got $verified_digest, want $source_digest."
+              exit 1
+            fi
+          fi
+
+          is_prerelease=false
+          if [[ $TAG == *-* ]]; then
+            is_prerelease=true
+          fi
+
+          is_latest=false
+          if [[ $is_prerelease == false ]]; then
+            is_latest="$(python3 - "$REPO" "$TAG" <<'PY'
+          import json, re, subprocess, sys
+
+          repo, current_tag = sys.argv[1], sys.argv[2]
+          stable_re = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+          m = stable_re.match(current_tag)
+          if not m:
+              print("false")
+              sys.exit(0)
+          cur_ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+          page = 1
+          while True:
+              proc = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/tags?per_page=100&page={page}"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if proc.returncode != 0:
+                  sys.stderr.write(proc.stderr)
+                  sys.exit(1)
+              batch = json.loads(proc.stdout)
+              if not isinstance(batch, list) or not batch:
+                  break
+              for item in batch:
+                  name = item.get("name", "")
+                  tm = stable_re.match(name)
+                  if not tm:
+                      continue
+                  ver = (int(tm.group(1)), int(tm.group(2)), int(tm.group(3)))
+                  if ver > cur_ver:
+                      print("false")
+                      sys.exit(0)
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          print("true")
+          PY
+          )"
+          fi
+
+          if [[ $is_latest == true ]]; then
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$source_ref"
+            echo "Updated $IMAGE:latest -> $source_ref ($source_digest)."
+          fi
+
+          {
+            echo "digest=$source_digest"
+            echo "is_latest=$is_latest"
+            echo "is_prerelease=$is_prerelease"
+          } >>"$GITHUB_OUTPUT"
+
+  github-release:
+    name: github-release
+    needs: promote-image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Generate release notes and publish GitHub Release
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ needs.promote-image.outputs.tag }}
+          DIGEST: ${{ needs.promote-image.outputs.digest }}
+          IS_LATEST: ${{ needs.promote-image.outputs.is_latest }}
+          IS_PRERELEASE: ${{ needs.promote-image.outputs.is_prerelease }}
+          HOTFIX_PR: ${{ needs.promote-image.outputs.hotfix_pr }}
+          HOTFIX_BRANCH: ${{ needs.promote-image.outputs.hotfix_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          notes_script="$RUNNER_TEMP/release-notes"
+          notes_file="$RUNNER_TEMP/notes.md"
+
+          gh api "repos/$REPO/contents/scripts/release-notes?ref=$SHA" \
+            -H "Accept: application/vnd.github.raw" >"$notes_script"
+          chmod +x "$notes_script"
+
+          args=(
+            --repo "$REPO"
+            --tag "$TAG"
+            --digest "$DIGEST"
+            --image "$IMAGE"
+          )
+          if [[ -n $HOTFIX_PR ]]; then
+            args+=(--hotfix-pr "$HOTFIX_PR")
+          fi
+          if [[ -n $HOTFIX_BRANCH ]]; then
+            args+=(--hotfix-branch "$HOTFIX_BRANCH")
+          fi
+
+          bash "$notes_script" "${args[@]}" >"$notes_file"
+
+          release_flags=()
+          if [[ $IS_PRERELEASE == true ]]; then
+            release_flags+=(--prerelease)
+          elif [[ $IS_LATEST == true ]]; then
+            release_flags+=(--latest)
+          else
+            release_flags+=(--latest=false)
+          fi
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --repo "$REPO" \
+              --title "$TAG" \
+              --notes-file "$notes_file" \
+              "${release_flags[@]}"
+          else
+            gh release create "$TAG" \
+              --repo "$REPO" \
+              --verify-tag \
+              --title "$TAG" \
+              --notes-file "$notes_file" \
+              "${release_flags[@]}"
+          fi

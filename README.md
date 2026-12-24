@@ -2,6 +2,11 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Français](README.fr.md)
 
+> **This is a fork for the Geely Monjaro (KX11).**
+> [MONJARO.md](MONJARO.md) lists what differs from the original [DiPlay](https://github.com/shihabal3amri/DiPlay), and [docs/README.md](docs/README.md) is the index for working on it.
+> The rest of this page is the original project's.
+> After cloning, run `bash scripts/install-hooks` once.
+
 **CarPlay for compatible BYD Android head units.** Wired and wireless, with the familiar DiAuto interface. Independent app: `com.shihab.diplay`.
 
 > **BYD support scope:** These projects focus on BYD cars. They may work on other brands, but other brands are unsupported and there are no plans to add support or fix brand-specific incompatibilities.

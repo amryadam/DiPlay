@@ -1,0 +1,21 @@
+name: Docs
+description: A reference document under docs/ is wrong or missing.
+labels: ["type:docs", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "Rules: docs/issues.md. Title: imperative, 60 characters or fewer, no trailing period."
+  - type: input
+    id: document
+    attributes:
+      label: Document
+      placeholder: docs/...
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+      description: Quote the text, and say what the code does instead.
+    validations:
+      required: true

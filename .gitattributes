@@ -1,0 +1,5 @@
+# Only the files this fork adds. A rule for every file would rewrite upstream's
+# files that use Windows line endings, and each upstream merge would conflict.
+/.githooks/* text eol=lf
+/scripts/** text eol=lf
+/gradlew text eol=lf

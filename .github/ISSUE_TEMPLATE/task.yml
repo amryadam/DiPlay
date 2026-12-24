@@ -1,0 +1,26 @@
+name: Task
+description: Work with no new behaviour — refactor, dependency, build, CI, infra, tests.
+labels: ["type:task", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "Rules: docs/issues.md. Title: imperative, 60 characters or fewer, no trailing period."
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      placeholder: "- [ ] ...\n- [ ] ..."
+    validations:
+      required: true

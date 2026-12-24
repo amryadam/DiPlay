@@ -1,0 +1,980 @@
+#!/usr/bin/env bash
+# Claude Code PreToolUse hook for the Bash tool: refuses commands that would violate this repository's
+# sequential feature -> dev -> main git flow.
+#
+# Hook contract (Claude Code PreToolUse):
+#   stdin:  {"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"..."},"cwd":"..."}
+#   exit 0: allowed (or the command targets a different repository)
+#   exit 2: refused; stderr prints "guard: <rule>: <detail>"
+#   exit 64: guard failure (e.g. missing jq or invalid JSON); non-blocking notice
+#
+# Scope:
+#   Resolves this repository's git common directory from $CLAUDE_PROJECT_DIR (falling back to this script's
+#   own repository root if $CLAUDE_PROJECT_DIR is unset). Rules apply only to git commands whose target
+#   --git-common-dir matches this repository (works with no origin remote and from linked worktrees), and
+#   to gh commands targeting this repository (via --repo/-R matching origin OWNER/REPO, or via cwd/endpoint).
+#
+# Refusal rules:
+#   push-main         push updating main in any spelling
+#   direct-commit     git commit/cherry-pick/revert/am on main or dev (except commit on dev with MERGE_HEAD)
+#   merge-main        merging anything other than origin/main into local main
+#   no-ff             git merge into dev without --no-ff (except git merge --ff-only origin/dev)
+#   squash-merge      git merge --squash
+#   pr-merge          gh pr merge with --squash (-s) or --rebase (-r)
+#   pr-delete-branch  gh pr merge with -d or --delete-branch on any PR
+#   force-push        git push with -f/--force/--force-with-lease/--force-if-includes or +refspec
+#   delete-main-dev   deleting main or dev on the remote
+#   version-tag       creating, moving, deleting, or pushing a v* tag, or gh release create/delete for v*
+#   no-verify         --no-verify (or -n on commit/am) on commit/merge/push/cherry-pick/revert/am
+#   hooks-path        git -c core.hooksPath=... or mutating git config ... core.hooksPath
+#   gh-api-write      mutating gh api calls targeting this repo's git/refs, merges, releases, rulesets,
+#                     branches/*/protection, or repo settings (repos/<o>/<r>)
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=guard
+readonly SEP=$'\x1f'          # ends each word inside a segment
+readonly MAX_DEPTH=3          # how deep bash -c and eval strings are followed
+
+# --- output & helpers ---
+
+refuse() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  exit 2
+}
+
+fail() {
+  printf '%s: %s: %s\n' "$SCRIPT" "$1" "$2" >&2
+  exit 64
+}
+
+lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# --- shell command tokenizer ---
+
+# tokenize COMMAND: fills SEGS with one entry per simple command; each entry holds its words, each followed by SEP.
+SEGS=()
+TK_CMD='' TK_I=0 TK_N=0 TK_WORD='' TK_HAS=0 TK_SEG='' TK_DROP=0 TK_HEREDOCS=()
+
+tk_end_word() {
+  if (( TK_HAS )); then
+    if (( TK_DROP )); then TK_DROP=0; else TK_SEG+="$TK_WORD$SEP"; fi
+    TK_WORD=''
+    TK_HAS=0
+  fi
+}
+
+tk_end_segment() {
+  tk_end_word
+  TK_DROP=0
+  if [[ -n $TK_SEG ]]; then
+    SEGS+=("$TK_SEG")
+    TK_SEG=''
+  fi
+}
+
+tk_heredoc_start() {
+  local strip=0 delim='' ch
+  if [[ ${TK_CMD:TK_I:1} == '-' ]]; then strip=1; TK_I=$((TK_I + 1)); fi
+  while [[ ${TK_CMD:TK_I:1} == ' ' || ${TK_CMD:TK_I:1} == $'\t' ]]; do TK_I=$((TK_I + 1)); done
+  while (( TK_I < TK_N )); do
+    ch=${TK_CMD:TK_I:1}
+    case $ch in
+      ' '|$'\t'|$'\n'|';'|'&'|'|'|'('|')'|'<'|'>') break ;;
+      "'")
+        TK_I=$((TK_I + 1))
+        while (( TK_I < TK_N )) && [[ ${TK_CMD:TK_I:1} != "'" ]]; do delim+=${TK_CMD:TK_I:1}; TK_I=$((TK_I + 1)); done
+        ;;
+      '"')
+        TK_I=$((TK_I + 1))
+        while (( TK_I < TK_N )) && [[ ${TK_CMD:TK_I:1} != '"' ]]; do delim+=${TK_CMD:TK_I:1}; TK_I=$((TK_I + 1)); done
+        ;;
+      \\) TK_I=$((TK_I + 1)); delim+=${TK_CMD:TK_I:1} ;;
+      *) delim+=$ch ;;
+    esac
+    TK_I=$((TK_I + 1))
+  done
+  TK_I=$((TK_I - 1))
+  TK_HEREDOCS+=("$strip$delim")
+}
+
+tk_heredoc_skip() {
+  local entry strip delim rest line
+  for entry in ${TK_HEREDOCS[@]+"${TK_HEREDOCS[@]}"}; do
+    strip=${entry:0:1}
+    delim=${entry:1}
+    while (( TK_I < TK_N - 1 )); do
+      rest=${TK_CMD:TK_I+1}
+      if [[ $rest == *$'\n'* ]]; then
+        line=${rest%%$'\n'*}
+        TK_I=$((TK_I + ${#line} + 1))
+      else
+        line=$rest
+        TK_I=$((TK_N - 1))
+      fi
+      if (( strip )); then while [[ $line == $'\t'* ]]; do line=${line#$'\t'}; done; fi
+      if [[ $line == "$delim" ]]; then break; fi
+    done
+  done
+  TK_HEREDOCS=()
+}
+
+tokenize() {
+  local c next q=''
+  SEGS=()
+  TK_CMD=$1 TK_I=0 TK_N=${#1} TK_WORD='' TK_HAS=0 TK_SEG='' TK_DROP=0 TK_HEREDOCS=()
+  while (( TK_I < TK_N )); do
+    c=${TK_CMD:TK_I:1}
+    case $q in
+      "'")
+        if [[ $c == "'" ]]; then q=''; else TK_WORD+=$c; fi
+        ;;
+      '"')
+        case $c in
+          '"') q='' ;;
+          \\)
+            next=${TK_CMD:TK_I+1:1}
+            case $next in
+              '"'|\\|'$'|'`') TK_WORD+=$next; TK_I=$((TK_I + 1)) ;;
+              $'\n') TK_I=$((TK_I + 1)) ;;
+              *) TK_WORD+=$c ;;
+            esac
+            ;;
+          *) TK_WORD+=$c ;;
+        esac
+        ;;
+      A)
+        case $c in
+          "'") q='' ;;
+          \\) TK_WORD+=${TK_CMD:TK_I+1:1}; TK_I=$((TK_I + 1)) ;;
+          *) TK_WORD+=$c ;;
+        esac
+        ;;
+      *)
+        case $c in
+          \\)
+            next=${TK_CMD:TK_I+1:1}
+            if [[ $next != $'\n' ]]; then TK_WORD+=$next; TK_HAS=1; fi
+            TK_I=$((TK_I + 1))
+            ;;
+          "'") q="'"; TK_HAS=1 ;;
+          '"') q='"'; TK_HAS=1 ;;
+          '$')
+            next=${TK_CMD:TK_I+1:1}
+            if [[ $next == "'" ]]; then
+              q=A; TK_HAS=1; TK_I=$((TK_I + 1))
+            elif [[ $next == '(' ]]; then
+              tk_end_segment; TK_I=$((TK_I + 1))
+            else
+              TK_WORD+=$c; TK_HAS=1
+            fi
+            ;;
+          ' '|$'\t') tk_end_word ;;
+          $'\n') tk_end_segment; tk_heredoc_skip ;;
+          ';'|'&'|'|'|'('|')'|'`') tk_end_segment ;;
+          '#')
+            if (( TK_HAS )); then
+              TK_WORD+=$c
+            else
+              while (( TK_I + 1 < TK_N )) && [[ ${TK_CMD:TK_I+1:1} != $'\n' ]]; do TK_I=$((TK_I + 1)); done
+            fi
+            ;;
+          '<'|'>')
+            if [[ $c == '<' && ${TK_CMD:TK_I+1:1} == '<' && ${TK_CMD:TK_I+2:1} != '<' ]]; then
+              tk_end_word
+              TK_I=$((TK_I + 2))
+              tk_heredoc_start
+            else
+              if (( TK_HAS )) && [[ $TK_WORD =~ ^[0-9]+$ ]]; then TK_WORD=''; TK_HAS=0; else tk_end_word; fi
+              while :; do
+                case ${TK_CMD:TK_I+1:1} in
+                  '<'|'>'|'|'|'&') TK_I=$((TK_I + 1)) ;;
+                  *) break ;;
+                esac
+              done
+              TK_DROP=1
+            fi
+            ;;
+          *) TK_WORD+=$c; TK_HAS=1 ;;
+        esac
+        ;;
+    esac
+    TK_I=$((TK_I + 1))
+  done
+  tk_end_segment
+}
+
+WORDS=()
+decode() {
+  local rest=$1
+  WORDS=()
+  while [[ -n $rest ]]; do
+    WORDS+=("${rest%%"$SEP"*}")
+    rest=${rest#*"$SEP"}
+  done
+}
+
+# --- option parsing ---
+
+OPTS=() POS=()
+parse_args() {
+  local shorts=$1 longs=" $2 " a name i c val
+  shift 2
+  OPTS=() POS=()
+  while (( $# > 0 )); do
+    a=$1; shift
+    case $a in
+      --) if (( $# > 0 )); then POS+=("$@"); fi; break ;;
+      --*=*) OPTS+=("$a") ;;
+      --*)
+        name=${a#--}
+        if [[ $longs == *" $name "* ]] && (( $# > 0 )); then OPTS+=("$a=$1"); shift; else OPTS+=("$a"); fi
+        ;;
+      -?*)
+        for (( i = 1; i < ${#a}; i++ )); do
+          c=${a:i:1}
+          if [[ $shorts == *"$c"* ]]; then
+            val=${a:i+1}
+            if [[ -n $val ]]; then
+              OPTS+=("-$c=$val")
+            elif (( $# > 0 )); then
+              OPTS+=("-$c=$1"); shift
+            else
+              OPTS+=("-$c")
+            fi
+            break
+          fi
+          OPTS+=("-$c")
+        done
+        ;;
+      *) POS+=("$a") ;;
+    esac
+  done
+}
+
+parse_for() {
+  local sub=$1
+  shift
+  case $sub in
+    commit) parse_args 'mFCct' 'message file author date reuse-message reedit-message fixup squash template cleanup trailer pathspec-from-file' ${1+"$@"} ;;
+    push) parse_args 'o' 'push-option receive-pack exec repo' ${1+"$@"} ;;
+    merge) parse_args 'mFsX' 'message file strategy strategy-option into-name cleanup' ${1+"$@"} ;;
+    pull) parse_args 'sX' 'strategy strategy-option upload-pack' ${1+"$@"} ;;
+    tag) parse_args 'mFu' 'message file local-user cleanup sort format points-at contains no-contains merged no-merged' ${1+"$@"} ;;
+    checkout) parse_args 'bB' 'orphan conflict pathspec-from-file' ${1+"$@"} ;;
+    switch) parse_args 'cC' 'create force-create orphan conflict' ${1+"$@"} ;;
+    cherry-pick|revert) parse_args 'mX' 'mainline strategy strategy-option cleanup' ${1+"$@"} ;;
+    am) parse_args 'pC' 'directory exclude include whitespace patch-format empty quoted-cr' ${1+"$@"} ;;
+    config) parse_args 'f' 'file blob type default value' ${1+"$@"} ;;
+    *) parse_args '' '' ${1+"$@"} ;;
+  esac
+}
+
+opt_has() {
+  local want o
+  for want in "$@"; do
+    for o in ${OPTS[@]+"${OPTS[@]}"}; do
+      if [[ $o == "$want" || $o == "$want="* ]]; then return 0; fi
+    done
+  done
+  return 1
+}
+
+# opt_flag_on NAME...: succeeds when a boolean option is given and not explicitly set to false/0.
+opt_flag_on() {
+  local want o val
+  for want in "$@"; do
+    for o in ${OPTS[@]+"${OPTS[@]}"}; do
+      if [[ $o == "$want" ]]; then return 0; fi
+      if [[ $o == "$want="* ]]; then
+        val=$(lower "${o#"$want="}")
+        if [[ $val != false && $val != 0 ]]; then return 0; fi
+      fi
+    done
+  done
+  return 1
+}
+
+OPTVAL=''
+opt_val() {
+  local o
+  for o in ${OPTS[@]+"${OPTS[@]}"}; do
+    if [[ $o == "$1="* ]]; then OPTVAL=${o#"$1="}; return 0; fi
+  done
+  return 1
+}
+
+# --- project scope & naming ---
+
+PROJECT_COMMON_DIR=''
+PROJECT_OWNER_REPO=''
+LAST_CHECK_KEY=$'\n'
+LAST_CHECK_IN=0
+
+# parse_owner_repo URL: extracts lowercased OWNER/REPO from a GitHub URL or OWNER/REPO slug.
+# Prints nothing for local filesystem paths or non-two-part names.
+parse_owner_repo() {
+  local u=$1 rest=''
+  u=${u%/}
+  u=${u%.git}
+  case $u in
+    file://*) return 0 ;;
+    *://*)
+      rest=${u#*://}
+      if [[ $rest != */* ]]; then return 0; fi
+      rest=${rest#*/}
+      ;;
+    /*|./*|../*)
+      return 0
+      ;;
+    *:*)
+      rest=${u#*:}
+      ;;
+    */*/*)
+      rest=${u#*/}
+      ;;
+    *)
+      rest=$u
+      ;;
+  esac
+  rest=${rest#/}
+  rest=${rest%/}
+  if [[ $rest =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]]; then
+    lower "$rest"
+    printf '\n'
+  fi
+}
+
+canon_path() {
+  local p=$1
+  if [[ -d $p ]]; then
+    (cd "$p" 2>/dev/null && pwd -P) || printf '%s\n' "$p"
+  else
+    printf '%s\n' "$p"
+  fi
+}
+
+init_project() {
+  local proj_dir='' src='' common='' url=''
+  if [[ -n ${CLAUDE_PROJECT_DIR-} ]]; then
+    proj_dir=$CLAUDE_PROJECT_DIR
+  else
+    src=${BASH_SOURCE[0]}
+    if [[ $src == */* ]]; then
+      proj_dir=${src%/*}
+      [[ -n $proj_dir ]] || proj_dir='/'
+    else
+      proj_dir='.'
+    fi
+  fi
+  common="$(git -C "$proj_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  PROJECT_COMMON_DIR="$(canon_path "$common")"
+  url="$(git --git-dir="$PROJECT_COMMON_DIR" config --get remote.origin.url 2>/dev/null || true)"
+  if [[ -n $url ]]; then
+    PROJECT_OWNER_REPO="$(parse_owner_repo "$url")"
+  fi
+  return 0
+}
+
+in_project_dir() {
+  local dir=$1 git_dir=${2-} key common
+  key="$dir$SEP$git_dir"
+  if [[ $key == "$LAST_CHECK_KEY" ]]; then
+    if (( LAST_CHECK_IN )); then return 0; else return 1; fi
+  fi
+  LAST_CHECK_KEY=$key
+  LAST_CHECK_IN=0
+  if [[ -n $git_dir ]]; then
+    common="$(git --git-dir="$git_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  else
+    common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  fi
+  common="$(canon_path "$common")"
+  if [[ $common == "$PROJECT_COMMON_DIR" ]]; then
+    LAST_CHECK_IN=1
+    return 0
+  fi
+  return 1
+}
+
+is_origin_main_ref() {
+  case $1 in
+    origin/main|remotes/origin/main|refs/remotes/origin/main) return 0 ;;
+  esac
+  return 1
+}
+
+is_pull_main_src() {
+  case ${1%%[~^@]*} in
+    main|heads/main|refs/heads/main|origin/main|remotes/origin/main|refs/remotes/origin/main) return 0 ;;
+  esac
+  return 1
+}
+
+is_origin_dev_ref() {
+  case $1 in
+    origin/dev|remotes/origin/dev|refs/remotes/origin/dev) return 0 ;;
+  esac
+  return 1
+}
+
+is_version_tag() {
+  case ${1#refs/tags/} in
+    v[0-9]*) return 0 ;;
+  esac
+  return 1
+}
+
+is_hooks_path_key() {
+  local k
+  k=$(lower "${1%%=*}")
+  [[ $k == 'core.hookspath' ]]
+}
+
+# --- directory and branch tracking ---
+
+CWD_NOW=''
+REPO_DIR=''
+GIT_DIR_OPT=''
+DEPTH=0
+
+resolve_dir() {
+  local base=$1 target=$2
+  case $target in
+    \~|\~/*) target="$HOME${target#\~}" ;;
+  esac
+  if [[ $target != /* ]]; then target="$base/$target"; fi
+  if [[ -d $target ]]; then
+    (cd "$target" 2>/dev/null && pwd -P) || printf '%s\n' "$base"
+  else
+    printf '%s\n' "$base"
+  fi
+}
+
+ASSUMED_DIR='' ASSUMED_BRANCH='' ASSUMED_MERGE_DIR=''
+
+assume_branch() {
+  ASSUMED_DIR=$REPO_DIR
+  ASSUMED_BRANCH=$1
+  if [[ $ASSUMED_MERGE_DIR == "$REPO_DIR" ]]; then
+    ASSUMED_MERGE_DIR=''
+  fi
+}
+
+run_git_ro() {
+  if [[ -n $GIT_DIR_OPT ]]; then
+    git --git-dir="$GIT_DIR_OPT" ${1+"$@"}
+  else
+    git -C "$REPO_DIR" ${1+"$@"}
+  fi
+}
+
+current_branch() {
+  if [[ -z $GIT_DIR_OPT && $ASSUMED_DIR == "$REPO_DIR" ]]; then
+    printf '%s\n' "$ASSUMED_BRANCH"
+  else
+    run_git_ro branch --show-current 2>/dev/null || true
+  fi
+}
+
+has_merge_head() {
+  if [[ -z $GIT_DIR_OPT && $ASSUMED_MERGE_DIR == "$REPO_DIR" ]]; then
+    return 0
+  fi
+  run_git_ro rev-parse --verify --quiet MERGE_HEAD >/dev/null 2>&1
+}
+
+creation_name() {
+  local flag
+  for flag in -b -B -c -C --create --force-create; do
+    if opt_val "$flag"; then return 0; fi
+  done
+  return 1
+}
+
+track_checkout() {
+  local a name
+  if creation_name; then assume_branch "$OPTVAL"; return 0; fi
+  if opt_has --detach -d; then assume_branch ''; return 0; fi
+  for a in ${1+"$@"}; do
+    if [[ $a == -- ]]; then return 0; fi
+  done
+  if opt_has -p --patch || (( ${#POS[@]} != 1 )); then return 0; fi
+  name=${POS[0]}
+  if [[ $name == - ]]; then assume_branch ''; return 0; fi
+  if run_git_ro show-ref --verify --quiet "refs/heads/$name" 2>/dev/null; then
+    assume_branch "$name"
+  elif [[ -n $(run_git_ro for-each-ref --count=1 --format='%(refname)' "refs/remotes/*/$name" 2>/dev/null) ]]; then
+    assume_branch "$name"
+  elif run_git_ro rev-parse --verify --quiet "$name^{commit}" >/dev/null 2>&1; then
+    assume_branch ''
+  fi
+  return 0
+}
+
+# --- git rule checkers ---
+
+check_direct_commit() {
+  local sub=$1 branch
+  if [[ $sub != commit ]] && opt_has --abort --quit; then
+    return 0
+  fi
+  branch=$(current_branch)
+  if [[ $branch == main ]]; then
+    refuse direct-commit "running 'git $sub' directly on main is not allowed; main changes only through a pull request merged on GitHub."
+  fi
+  if [[ $branch == dev ]]; then
+    if [[ $sub == commit ]] && has_merge_head; then
+      return 0
+    fi
+    refuse direct-commit "running 'git $sub' directly on dev is not allowed; commit on a work branch and merge it into dev with git merge --no-ff."
+  fi
+  return 0
+}
+
+check_merge() {
+  local branch p o ff_mode=''
+  if opt_has --abort --continue --quit; then return 0; fi
+  if opt_has --squash; then
+    refuse squash-merge "squash merges drop the branch's commits from history. Merge with git merge --no-ff."
+  fi
+  branch=$(current_branch)
+  if [[ $branch == main ]]; then
+    for p in ${POS[@]+"${POS[@]}"}; do
+      if ! is_origin_main_ref "$p"; then
+        refuse merge-main "main changes only through a pull request merged on GitHub, so '$p' cannot be merged into local main. Update local main with git merge --ff-only origin/main."
+      fi
+    done
+    return 0
+  fi
+  if [[ $branch == dev ]]; then
+    for o in ${OPTS[@]+"${OPTS[@]}"}; do
+      case $o in
+        --no-ff|--ff|--ff-only) ff_mode=$o ;;
+      esac
+    done
+    if [[ $ff_mode == --no-ff ]]; then
+      if opt_has --no-commit; then ASSUMED_MERGE_DIR=$REPO_DIR; fi
+      return 0
+    fi
+    if [[ $ff_mode == --ff-only && ${#POS[@]} -eq 1 ]] && is_origin_dev_ref "${POS[0]}"; then
+      return 0
+    fi
+    if (( ${#POS[@]} > 0 )); then
+      refuse no-ff "merging into dev without --no-ff can fast-forward and lose the feature join point. Use git merge --no-ff ${POS[0]} (or git merge --ff-only origin/dev to fast-forward local dev)."
+    fi
+    if [[ $ff_mode != --ff-only ]]; then
+      refuse no-ff "merging into dev requires --no-ff (or git merge --ff-only origin/dev to fast-forward local dev)."
+    fi
+  fi
+  return 0
+}
+
+check_pull() {
+  local branch p src i
+  branch=$(current_branch)
+  if [[ $branch != main ]]; then return 0; fi
+  for (( i = 1; i < ${#POS[@]}; i++ )); do
+    p=${POS[i]}
+    src=${p%%:*}
+    if ! is_pull_main_src "$src"; then
+      refuse merge-main "main changes only through a pull request merged on GitHub, so pulling '$p' into main is not allowed. Update local main with git pull --ff-only origin main."
+    fi
+  done
+  return 0
+}
+
+check_tag() {
+  local p
+  if opt_has -l --list -n -v --verify --contains --no-contains --merged --no-merged --points-at --sort --format --column; then
+    return 0
+  fi
+  if opt_has -d --delete; then
+    for p in ${POS[@]+"${POS[@]}"}; do
+      if is_version_tag "$p"; then
+        refuse version-tag "deleting version tag '$p' is not allowed; tagging and releasing require explicit owner approval."
+      fi
+    done
+  elif is_version_tag "${POS[0]-}"; then
+    refuse version-tag "creating or moving version tag '${POS[0]}' is not allowed; tagging and releasing require explicit owner approval."
+  fi
+  return 0
+}
+
+check_push() {
+  local branch='' r dst forced=0 deleting=0
+  local -a refs=()
+  if opt_has -d --delete; then deleting=1; fi
+  if opt_has --all --mirror; then
+    refuse push-main "--all and --mirror push main. main changes only through a pull request on GitHub; push the work branch or dev by name."
+  fi
+  if opt_has --tags --follow-tags; then
+    refuse version-tag "pushing tags pushes release tags; tagging and releasing require explicit owner approval."
+  fi
+  if opt_has -f --force --force-with-lease --force-if-includes; then forced=1; fi
+  if opt_has --repo; then
+    refs=(${POS[@]+"${POS[@]}"})
+  elif (( ${#POS[@]} > 1 )); then
+    refs=("${POS[@]:1}")
+  fi
+  for r in ${refs[@]+"${refs[@]}"}; do
+    if [[ $r == +* ]]; then forced=1; r=${r#+}; fi
+    if [[ $r == *:* ]]; then dst=${r#*:}; else dst=$r; fi
+    if [[ $dst == HEAD ]]; then dst=$(current_branch); fi
+    if is_version_tag "$dst"; then
+      refuse version-tag "pushing or deleting version tag '$dst' is not allowed; tagging and releasing require explicit owner approval."
+    fi
+    dst=${dst#refs/heads/}
+    if [[ ($deleting == 1 || $r == :*) && ($dst == main || $dst == dev) ]]; then
+      refuse delete-main-dev "deleting '$dst' on the remote is never allowed. Only work branches may be deleted on the remote."
+    fi
+    if [[ $dst == main || $dst == *'*'* ]]; then
+      refuse push-main "pushing '$r' would update main. main changes only through a pull request on GitHub."
+    fi
+  done
+  if (( ${#refs[@]} == 0 )); then
+    branch=$(current_branch)
+    if [[ $branch == main ]]; then
+      refuse push-main "pushing with no refspec while on main would update main. main changes only through a pull request on GitHub."
+    fi
+  fi
+  if (( forced )); then
+    refuse force-push "force-pushing rewrites shared history and is not allowed on any branch."
+  fi
+  return 0
+}
+
+check_config() {
+  if opt_has --get --get-all --get-regexp --get-urlmatch --list -l; then
+    return 0
+  fi
+  if opt_has --unset --unset-all --replace-all --add; then
+    if (( ${#POS[@]} >= 1 )) && is_hooks_path_key "${POS[0]}"; then
+      refuse hooks-path "modifying or unsetting core.hooksPath is not allowed; use scripts/install-hooks to configure hooks."
+    fi
+    return 0
+  fi
+  case ${POS[0]-} in
+    get|list) return 0 ;;
+    set|unset)
+      if (( ${#POS[@]} >= 2 )) && is_hooks_path_key "${POS[1]}"; then
+        refuse hooks-path "modifying or unsetting core.hooksPath is not allowed; use scripts/install-hooks to configure hooks."
+      fi
+      ;;
+    *)
+      if (( ${#POS[@]} >= 2 )) && is_hooks_path_key "${POS[0]}"; then
+        refuse hooks-path "modifying core.hooksPath is not allowed; use scripts/install-hooks to configure hooks."
+      fi
+      ;;
+  esac
+  return 0
+}
+
+check_git() {
+  if (( $# == 0 )); then return 0; fi
+  local -a g=("$@")
+  local -a sub_args=()
+  local i=0 j a sub val saw_hooks_path=0
+  REPO_DIR=$CWD_NOW
+  GIT_DIR_OPT=''
+  while (( i < ${#g[@]} )); do
+    a=${g[i]}
+    case $a in
+      -C)
+        i=$((i + 1))
+        if (( i < ${#g[@]} )); then REPO_DIR=$(resolve_dir "$REPO_DIR" "${g[i]}"); fi
+        ;;
+      -C?*)
+        REPO_DIR=$(resolve_dir "$REPO_DIR" "${a#-C}")
+        ;;
+      -c)
+        i=$((i + 1))
+        if (( i < ${#g[@]} )) && is_hooks_path_key "${g[i]}"; then saw_hooks_path=1; fi
+        ;;
+      -c?*)
+        if is_hooks_path_key "${a#-c}"; then saw_hooks_path=1; fi
+        ;;
+      --config-env)
+        i=$((i + 1))
+        if (( i < ${#g[@]} )) && is_hooks_path_key "${g[i]}"; then saw_hooks_path=1; fi
+        ;;
+      --config-env=*)
+        if is_hooks_path_key "${a#--config-env=}"; then saw_hooks_path=1; fi
+        ;;
+      --git-dir)
+        i=$((i + 1))
+        if (( i < ${#g[@]} )); then
+          val=${g[i]}
+          if [[ $val != /* ]]; then val="$REPO_DIR/$val"; fi
+          GIT_DIR_OPT=$val
+        fi
+        ;;
+      --git-dir=*)
+        val=${a#--git-dir=}
+        if [[ $val != /* ]]; then val="$REPO_DIR/$val"; fi
+        GIT_DIR_OPT=$val
+        ;;
+      --work-tree|--namespace|--super-prefix|--exec-path)
+        i=$((i + 1))
+        ;;
+      -*) ;;
+      *) break ;;
+    esac
+    i=$((i + 1))
+  done
+
+  if ! in_project_dir "$REPO_DIR" "$GIT_DIR_OPT"; then
+    return 0
+  fi
+
+  if (( saw_hooks_path )); then
+    refuse hooks-path "overriding core.hooksPath via git -c / --config-env is not allowed."
+  fi
+
+  if (( i >= ${#g[@]} )); then return 0; fi
+  sub=${g[i]}
+  for (( j = i + 1; j < ${#g[@]}; j++ )); do sub_args+=("${g[j]}"); done
+  parse_for "$sub" ${sub_args[@]+"${sub_args[@]}"}
+
+  case $sub in
+    commit|am)
+      if opt_has --no-verify -n; then
+        refuse no-verify "skipping git hooks with --no-verify or -n on 'git $sub' is not allowed."
+      fi
+      ;;
+    merge|push|cherry-pick|revert)
+      if opt_has --no-verify; then
+        refuse no-verify "skipping git hooks with --no-verify on 'git $sub' is not allowed."
+      fi
+      ;;
+  esac
+
+  case $sub in
+    push) check_push ;;
+    commit|cherry-pick|revert|am) check_direct_commit "$sub" ;;
+    merge) check_merge ;;
+    pull) check_pull ;;
+    tag) check_tag ;;
+    config) check_config ;;
+    checkout|switch) track_checkout ${sub_args[@]+"${sub_args[@]}"} ;;
+  esac
+  return 0
+}
+
+# --- gh rule checkers ---
+
+gh_in_project() {
+  local target_repo=''
+  if opt_val --repo || opt_val -R; then
+    target_repo="$(parse_owner_repo "$OPTVAL")"
+    [[ -n $PROJECT_OWNER_REPO && -n $target_repo && $target_repo == "$PROJECT_OWNER_REPO" ]]
+    return
+  fi
+  in_project_dir "$CWD_NOW"
+}
+
+check_gh_pr_merge() {
+  parse_args 'bFtAR' 'body body-file subject author-email repo match-head-commit' ${1+"$@"}
+  if ! gh_in_project; then return 0; fi
+  if opt_flag_on --squash -s; then
+    refuse pr-merge "squash-merging a pull request drops commit history. Merge with: gh pr merge <number> --merge."
+  fi
+  if opt_flag_on --rebase -r; then
+    refuse pr-merge "rebase-merging a pull request rewrites commits. Merge with: gh pr merge <number> --merge."
+  fi
+  if opt_flag_on --delete-branch -d; then
+    refuse pr-delete-branch "do not pass -d/--delete-branch to gh pr merge (deleting on dev -> main removes dev; the cleanup workflow deletes work branches)."
+  fi
+  return 0
+}
+
+check_gh_release() {
+  parse_args 'tnFR' 'title notes notes-file repo target discussion-category notes-start-tag' ${1+"$@"}
+  if ! gh_in_project; then return 0; fi
+  if is_version_tag "${POS[0]-}"; then
+    refuse version-tag "creating or deleting a release for version tag '${POS[0]}' is not allowed; tagging and releasing require explicit owner approval."
+  fi
+  return 0
+}
+
+check_gh_api() {
+  local method='' mutating=0 ep='' ep_rest='' owner='' after_owner='' repo='' subpath='' target=''
+  parse_args 'FHqXpftR' 'cache field header hostname input jq method preview raw-field template repo' ${1+"$@"}
+  if (( ${#POS[@]} == 0 )); then return 0; fi
+
+  if opt_val --method || opt_val -X; then
+    method=$(lower "$OPTVAL")
+    case $method in
+      post|put|patch|delete) mutating=1 ;;
+      *) mutating=0 ;;
+    esac
+  elif opt_has -f -F --field --raw-field --input; then
+    mutating=1
+  fi
+  if (( ! mutating )); then return 0; fi
+
+  ep=${POS[0]}
+  ep=${ep%%\?*}
+  ep=${ep%%#*}
+  if [[ $ep == http://* || $ep == https://* ]]; then
+    ep=${ep#*://}
+    ep=${ep#*/}
+  fi
+  ep=${ep#/}
+  ep=${ep%/}
+  if [[ $ep != repos/* ]]; then return 0; fi
+
+  ep_rest=${ep#repos/}
+  if [[ $ep_rest != */* ]]; then return 0; fi
+  owner=${ep_rest%%/*}
+  after_owner=${ep_rest#*/}
+  if [[ $after_owner == */* ]]; then
+    repo=${after_owner%%/*}
+    subpath=${after_owner#*/}
+  else
+    repo=$after_owner
+    subpath=''
+  fi
+
+  # Determine whether the endpoint targets this repository.
+  if [[ $owner == ':owner' || $owner == '{owner}' || $repo == ':repo' || $repo == '{repo}' ]]; then
+    if ! gh_in_project; then return 0; fi
+  elif opt_val --repo || opt_val -R; then
+    if ! gh_in_project; then return 0; fi
+  else
+    target=$(lower "$owner/$repo")
+    if [[ -n $PROJECT_OWNER_REPO ]]; then
+      if [[ $target != "$PROJECT_OWNER_REPO" ]]; then return 0; fi
+    else
+      if ! in_project_dir "$CWD_NOW"; then return 0; fi
+    fi
+  fi
+
+  case $subpath in
+    '')
+      refuse gh-api-write "mutating this repository's settings via gh api ('$ep') is not allowed."
+      ;;
+    git/refs|git/refs/*|merges|merges/*|releases|releases/*|rulesets|rulesets/*|branches/*/protection|branches/*/protection/*)
+      refuse gh-api-write "mutating protected endpoint '$subpath' via gh api is not allowed."
+      ;;
+  esac
+  return 0
+}
+
+check_gh() {
+  case ${1-} in
+    api)
+      shift
+      check_gh_api ${1+"$@"}
+      ;;
+    pr)
+      if [[ ${2-} == merge ]]; then
+        shift 2
+        check_gh_pr_merge ${1+"$@"}
+      fi
+      ;;
+    release)
+      if [[ ${2-} == create || ${2-} == new || ${2-} == delete ]]; then
+        shift 2
+        check_gh_release ${1+"$@"}
+      fi
+      ;;
+  esac
+  return 0
+}
+
+# --- command walker ---
+
+check_shell_c() {
+  local a
+  while (( $# > 0 )); do
+    a=$1; shift
+    case $a in
+      -o|+o) if (( $# > 0 )); then shift; fi ;;
+      --*) ;;
+      -*c*)
+        if (( $# > 0 )); then inspect_nested "$1"; fi
+        return 0
+        ;;
+      -*) ;;
+      *) return 0 ;;
+    esac
+  done
+  return 0
+}
+
+inspect_nested() {
+  local saved=$CWD_NOW
+  inspect_command "$1"
+  CWD_NOW=$saved
+}
+
+check_cd() {
+  local target
+  while (( $# > 0 )) && [[ $1 == -[LPe@] ]]; do shift; done
+  if (( $# == 0 )); then target=$HOME; else target=$1; fi
+  if [[ $target == - ]]; then return 0; fi
+  CWD_NOW=$(resolve_dir "$CWD_NOW" "$target")
+}
+
+inspect_segment() {
+  local -a w=(${WORDS[@]+"${WORDS[@]}"})
+  local -a args=()
+  local i=0 word first j
+  while (( i < ${#w[@]} )); do
+    word=${w[i]}
+    if [[ $word =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+      i=$((i + 1))
+      continue
+    fi
+    case $word in
+      command|builtin|exec|nohup|time|env|export|then|do|else|elif|if|while|until|'!'|'{'|'}') i=$((i + 1)); continue ;;
+    esac
+    break
+  done
+  if (( i >= ${#w[@]} )); then return 0; fi
+  first=${w[i]##*/}
+  for (( j = i + 1; j < ${#w[@]}; j++ )); do args+=("${w[j]}"); done
+  case $first in
+    cd) check_cd ${args[@]+"${args[@]}"} ;;
+    git) check_git ${args[@]+"${args[@]}"} ;;
+    gh) check_gh ${args[@]+"${args[@]}"} ;;
+    bash|sh|zsh|dash|ksh) check_shell_c ${args[@]+"${args[@]}"} ;;
+    eval) if (( ${#args[@]} > 0 )); then inspect_nested "${args[*]}"; fi ;;
+  esac
+  return 0
+}
+
+inspect_command() {
+  local seg
+  local -a segs=()
+  if (( DEPTH >= MAX_DEPTH )); then return 0; fi
+  DEPTH=$((DEPTH + 1))
+  tokenize "$1"
+  for seg in ${SEGS[@]+"${SEGS[@]}"}; do segs+=("$seg"); done
+  for seg in ${segs[@]+"${segs[@]}"}; do
+    decode "$seg"
+    inspect_segment
+  done
+  DEPTH=$((DEPTH - 1))
+}
+
+main() {
+  local input tool cmd cwd
+  if ! command -v jq >/dev/null 2>&1; then fail tools "jq is required and was not found"; fi
+  input="$(cat)"
+  tool="$(jq -r '.tool_name // ""' <<<"$input" 2>/dev/null)" || fail input "the hook input is not valid JSON"
+  if [[ $tool != Bash ]]; then return 0; fi
+  cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
+  cwd="$(jq -r '.cwd // ""' <<<"$input")"
+  # Cheap exit: only commands mentioning git or gh can trigger a rule.
+  if [[ $cmd != *git* && $cmd != *gh* ]]; then return 0; fi
+  if ! init_project; then return 0; fi
+  CWD_NOW=$(resolve_dir "$PWD" "${cwd:-$PWD}")
+  inspect_command "$cmd"
+}
+
+main
+exit 0

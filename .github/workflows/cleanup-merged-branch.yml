@@ -1,0 +1,74 @@
+name: cleanup-merged-branch
+
+# Deletes merged work branches (feature/*, fix/*, chore/*, docs/*, hotfix/*) safely
+# without ever enabling delete_branch_on_merge (which could delete dev).
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  cleanup:
+    name: cleanup
+    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Delete merged work branch if unchanged and unused
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          # 1. Only delete work branches; never touch dev or main.
+          if [[ ! $HEAD_REF =~ ^(feature|fix|chore|docs|hotfix)/ ]]; then
+            echo "::notice::Skipping cleanup for non-work branch '$HEAD_REF'."
+            exit 0
+          fi
+
+          encoded_ref="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"))' "$HEAD_REF")"
+          encoded_base="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$HEAD_REF")"
+
+          # 2. Verify remote ref still exists and has not moved since merge.
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          if ! ref_json="$(gh api "repos/$REPO/git/ref/heads/$encoded_ref" 2>"$err_file")"; then
+            if grep -qiE '404|not found' "$err_file"; then
+              echo "::notice::Branch '$HEAD_REF' is already deleted."
+              exit 0
+            fi
+            cat "$err_file" >&2
+            exit 1
+          fi
+
+          remote_sha="$(jq -r '.object.sha // empty' <<<"$ref_json")"
+          if [[ -z $remote_sha ]]; then
+            echo "::error::Could not determine current SHA of branch '$HEAD_REF'."
+            exit 1
+          fi
+          if [[ $remote_sha != "$HEAD_SHA" ]]; then
+            echo "::notice::Skipping cleanup: '$HEAD_REF' moved from $HEAD_SHA to $remote_sha."
+            exit 0
+          fi
+
+          # 3. Ensure no open PRs target this branch as their base.
+          open_prs="$(gh api "repos/$REPO/pulls?state=open&base=$encoded_base&per_page=1")"
+          open_count="$(jq 'length' <<<"$open_prs")"
+          if [[ $open_count != "0" ]]; then
+            echo "::notice::Skipping cleanup: $open_count open pull request(s) still target '$HEAD_REF'."
+            exit 0
+          fi
+
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$encoded_ref"
+          echo "Deleted merged work branch '$HEAD_REF' at $HEAD_SHA."

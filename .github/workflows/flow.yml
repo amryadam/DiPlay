@@ -1,0 +1,148 @@
+name: flow
+
+# Validates branching flow rules, comment standards (with monotonic baseline ratchet),
+# shell script linting, and optional scripts/lint.sh without running tests on CI.
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches-ignore: [main]
+
+concurrency:
+  group: flow-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: ${{ github.event_name == 'pull_request' && 'checks' || 'branch-checks' }}
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'pull_request' || github.event.deleted != true }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out head commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check git flow rules
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          args=(--branch "$BRANCH" --head "$HEAD_SHA")
+          if [[ $EVENT_NAME == pull_request && -n $BASE_REF ]]; then
+            if [[ $BASE_REF == main ]] \
+              && ! git cat-file -e "origin/main:scripts/flow-check" 2>/dev/null \
+              && ! git rev-parse --verify --quiet "origin/dev^{commit}" >/dev/null; then
+              echo "::notice::Initial retrofit PR before dev or scripts/flow-check exists on origin/main; omitting --target main."
+            else
+              args+=(--target "$BASE_REF")
+            fi
+          fi
+          bash scripts/flow-check "${args[@]}"
+
+      - name: Check comment standards and baseline ratchet
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          python3 scripts/test/comment_standards_test.py
+          python3 scripts/comment-standards-check.py
+
+          if [[ $EVENT_NAME == pull_request && -n $BASE_REF ]]; then
+            baseline_file="scripts/comment-standards-baseline.txt"
+            has_base=0
+            has_head=0
+            if git cat-file -e "origin/$BASE_REF:$baseline_file" 2>/dev/null; then has_base=1; fi
+            if [[ -f $baseline_file ]]; then has_head=1; fi
+            if (( has_base || has_head )); then
+              if (( has_base )) || git cat-file -e "origin/$BASE_REF:scripts/comment-standards-check.py" 2>/dev/null; then
+                python3 - "$BASE_REF" "$baseline_file" <<'PY'
+          import subprocess, sys
+          from pathlib import Path
+
+          base_ref, rel = sys.argv[1], sys.argv[2]
+
+          def parse_baseline(text: str) -> dict[tuple[str, str], int]:
+              counts: dict[tuple[str, str], int] = {}
+              for idx, raw in enumerate(text.splitlines(), start=1):
+                  line = raw.strip()
+                  if not line:
+                      continue
+                  parts = line.rsplit(" ", 2)
+                  if len(parts) != 3:
+                      raise SystemExit(f"Malformed baseline line {idx}: {raw!r}")
+                  counts[(parts[0], parts[1])] = int(parts[2])
+              return counts
+
+          base_proc = subprocess.run(
+              ["git", "show", f"origin/{base_ref}:{rel}"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          base_counts = parse_baseline(base_proc.stdout) if base_proc.returncode == 0 else {}
+          head_path = Path(rel)
+          head_counts = parse_baseline(head_path.read_text(encoding="utf-8")) if head_path.exists() else {}
+
+          regressions = []
+          for key, count in sorted(head_counts.items()):
+              prev = base_counts.get(key, 0)
+              if count > prev:
+                  regressions.append(f"{key[0]} [{key[1]}]: {prev} -> {count}")
+
+          if regressions:
+              print("::error::Comment standards baseline cannot increase or add entries:")
+              for item in regressions:
+                  print(f"  - {item}")
+              sys.exit(1)
+          PY
+              else
+                echo "::notice::Base branch origin/$BASE_REF does not yet have scripts/comment-standards-check.py or a baseline; skipping initial baseline ratchet diff."
+              fi
+            fi
+          fi
+
+      - name: Lint shell scripts with shellcheck
+        run: |
+          set -euo pipefail
+          files=()
+          while IFS= read -r file; do
+            [[ -f $file ]] || continue
+            first_line="$(head -n 1 "$file" 2>/dev/null || true)"
+            if [[ $file == *.sh ]] || [[ $first_line =~ ^#!\ *([^[:space:]]*/)?(env\ +(-[^[:space:]]+\ +)*)?(sh|bash|dash|ash|ksh)([[:space:]]|$) ]]; then
+              files+=("$file")
+            fi
+          done < <(git ls-files scripts .githooks)
+          if (( ${#files[@]} > 0 )); then
+            shellcheck "${files[@]}"
+          fi
+
+      - name: Detect optional lint script
+        id: detect
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/lint.sh ]]; then
+            echo "has_lint=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "has_lint=false" >>"$GITHUB_OUTPUT"
+            echo "::notice::No scripts/lint.sh found yet; skipping custom lint step."
+          fi
+
+      - name: Run custom lint script
+        if: steps.detect.outputs.has_lint == 'true'
+        run: bash scripts/lint.sh

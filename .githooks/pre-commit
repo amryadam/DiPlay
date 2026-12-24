@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# pre-commit: blocks direct commits on main and non-merge commits on dev,
+# and prevents concluding a stopped merge of dev into a hotfix/* branch.
+set -euo pipefail
+export LC_ALL=C
+
+readonly SCRIPT=pre-commit
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/flow.sh"
+
+main() {
+  local branch merge_head head detail failed=0
+  local heads=()
+
+  branch="$(git symbolic-ref --short -q HEAD || true)"
+
+  if [[ $branch == main ]]; then
+    printf '%s: commit on main: direct commits on main are forbidden; use a PR from dev or hotfix/*\n' "$SCRIPT" >&2
+    exit 1
+  fi
+
+  merge_head="$(git rev-parse --git-path MERGE_HEAD)"
+
+  if [[ $branch == dev ]]; then
+    if [[ ! -f $merge_head ]]; then
+      printf '%s: commit on dev: direct commits on dev are forbidden; merge a work branch with git merge --no-ff <branch>\n' "$SCRIPT" >&2
+      exit 1
+    fi
+    exit 0
+  fi
+
+  if [[ $branch == hotfix/* && -f $merge_head ]]; then
+    while IFS= read -r head || [[ -n $head ]]; do
+      if [[ -n $head ]]; then heads+=("$head"); fi
+    done <"$merge_head"
+    if (( ${#heads[@]} > 0 )); then
+      while IFS= read -r detail; do
+        printf '%s: merge of dev: %s\n' "$SCRIPT" "$detail" >&2
+        failed=1
+      done < <(flow_hotfix_dev_merge_details "$branch" "${heads[@]}")
+      if (( failed )); then exit 1; fi
+    fi
+  fi
+}
+
+main "$@"
