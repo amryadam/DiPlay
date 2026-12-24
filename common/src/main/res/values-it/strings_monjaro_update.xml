@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">Ogni sei ore DiPlay controlla su GitHub se c’è una nuova versione e la mostra nella schermata Home.</string>
     <string name="settings_update_auto_download">Scarica gli aggiornamenti automaticamente</string>
     <string name="settings_update_auto_download_description">DiPlay scarica da solo la nuova versione, circa 20 MB. Viene installata solo quando tocchi Installa.</string>
+    <string name="update_permission_title">Consenti a DiPlay di installare gli aggiornamenti</string>
+    <string name="update_permission_message">L’auto blocca le installazioni da DiPlay. Tocca Impostazioni, consenti le installazioni da questa origine, poi torna qui e tocca di nuovo Installa. Se la pagina non si apre, tocca Continua.</string>
+    <string name="update_permission_continue">Continua</string>
 </resources>

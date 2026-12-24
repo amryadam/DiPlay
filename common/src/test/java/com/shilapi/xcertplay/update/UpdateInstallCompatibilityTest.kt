@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import com.shilapi.xcertplay.DiPlayActivity
 import com.shilapi.xcertplay.FileProviderPathTestShadow
@@ -30,6 +31,9 @@ class UpdateInstallCompatibilityTest {
     @Before fun resetFileProviderCache() {
         val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
         (cache.get(null) as MutableMap<*, *>).clear()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            shadowOf(RuntimeEnvironment.getApplication().packageManager).setCanRequestPackageInstalls(true)
+        }
     }
 
     private fun install(publicUriReadable: Boolean, installers: Int, publicBytes: ByteArray = byteArrayOf(1)): Intent {
@@ -63,7 +67,7 @@ class UpdateInstallCompatibilityTest {
         assertEquals(apkType, view.type)
     }
 
-    @Test fun oneInstallerOpensDirectlyWithoutPermissionPrecheck() {
+    @Test fun oneInstallerOpensDirectly() {
         val started = install(publicUriReadable = true, installers = 1)
         assertEquals(Intent.ACTION_VIEW, started.action)
         assertEquals(publicCopy, started.data)

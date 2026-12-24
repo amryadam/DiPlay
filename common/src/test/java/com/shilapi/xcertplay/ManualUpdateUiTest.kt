@@ -1,8 +1,10 @@
 package com.shilapi.xcertplay
 
+import android.app.AlertDialog
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -26,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -48,6 +51,7 @@ class ManualUpdateUiTest {
 
     @Before fun enableUpdates() {
         DiPlayActivity.updatesAvailableForNewActivity = true
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
     }
 
     @After fun clear() {
@@ -458,6 +462,37 @@ class ManualUpdateUiTest {
         }
 
         controller.pause().stop().destroy()
+    }
+
+    /** Taps Install while the car still blocks installs from DiPlay, and answers with [button]. */
+    private fun installWhileBlocked(button: Int): Pair<DiPlayActivity, Intent?> {
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(false)
+        val activity = Robolectric.buildActivity(DiPlayActivity::class.java).setup().get()
+        makeReady(activity, release())
+        openAboutCategory(activity)
+        val prepared = holdInstall(activity)
+        button(activity, activity.getString(R.string.update_install, "v99.0.0")).performClick()
+        prepared.single().run()
+        assertNull(startedInstall())
+
+        val question = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(question.isShowing)
+        question.getButton(button).performClick()
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+        return activity to shadowOf(application).nextStartedActivity
+    }
+
+    @Test fun aBlockedInstallLeadsToTheCarsPermissionPage() {
+        val (activity, opened) = installWhileBlocked(AlertDialog.BUTTON_POSITIVE)
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, opened?.action)
+        assertEquals(Uri.parse("package:${application.packageName}"), opened?.data)
+        // Install is still there for when the driver comes back.
+        assertEquals("READY", stage(activity))
+    }
+
+    @Test fun aBlockedInstallCanGoOnWhenThePermissionPageDoesNotWork() {
+        val (_, opened) = installWhileBlocked(AlertDialog.BUTTON_NEUTRAL)
+        assertEquals("application/vnd.android.package-archive", opened?.type)
     }
 
     @Test fun anInstallOfAReplacedDownloadDoesNotOpenTheInstaller() {

@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">DiPlay 每六小时在 GitHub 上检查一次新版本，并显示在主屏幕上。</string>
     <string name="settings_update_auto_download">自动下载更新</string>
     <string name="settings_update_auto_download_description">DiPlay 会自动下载新版本，约 20 MB。只有点击“安装”后才会安装。</string>
+    <string name="update_permission_title">允许 DiPlay 安装更新</string>
+    <string name="update_permission_message">车机阻止了 DiPlay 安装应用。请点击“设置”，允许来自此来源的安装，然后返回并再次点击“安装”。如果该页面无法打开，请点击“继续”。</string>
+    <string name="update_permission_continue">继续</string>
 </resources>

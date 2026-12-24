@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">A cada seis horas, o DiPlay verifica no GitHub se há uma nova versão e a mostra na tela inicial.</string>
     <string name="settings_update_auto_download">Baixar atualizações automaticamente</string>
     <string name="settings_update_auto_download_description">O DiPlay baixa a nova versão sozinho, cerca de 20 MB. Ela só é instalada quando você toca em Instalar.</string>
+    <string name="update_permission_title">Permitir que o DiPlay instale atualizações</string>
+    <string name="update_permission_message">O carro bloqueia instalações pelo DiPlay. Toque em Configurações, permita instalações desta fonte, volte e toque em Instalar de novo. Se a página não abrir, toque em Continuar.</string>
+    <string name="update_permission_continue">Continuar</string>
 </resources>

@@ -4,4 +4,7 @@
     <string name="settings_update_checks_every_six_hours">Cứ sáu giờ một lần, DiPlay kiểm tra phiên bản mới trên GitHub và hiện nó trên màn hình chính.</string>
     <string name="settings_update_auto_download">Tự động tải bản cập nhật</string>
     <string name="settings_update_auto_download_description">DiPlay tự tải phiên bản mới, khoảng 20 MB. Bản cập nhật chỉ được cài đặt khi bạn nhấn Cài đặt.</string>
+    <string name="update_permission_title">Cho phép DiPlay cài đặt bản cập nhật</string>
+    <string name="update_permission_message">Xe đang chặn cài đặt từ DiPlay. Nhấn Cài đặt bên dưới, cho phép cài đặt từ nguồn này, rồi quay lại và nhấn Cài đặt lần nữa. Nếu trang đó không mở, hãy nhấn Tiếp tục.</string>
+    <string name="update_permission_continue">Tiếp tục</string>
 </resources>
