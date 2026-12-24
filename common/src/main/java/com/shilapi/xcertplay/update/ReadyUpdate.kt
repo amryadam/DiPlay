@@ -21,6 +21,9 @@ internal class UpdateDamagedException(name: String) : IOException("Checksum mism
  */
 internal object ReadyUpdate {
     private const val PARTIAL = "partial-"
+    private const val BROKEN = "broken-"
+    /** With less than this left, a broken download is deleted: it may be what filled the storage. */
+    private const val MINIMUM_FREE_BYTES = 32L * 1024 * 1024
     private val UNSAFE = Regex("[^A-Za-z0-9._-]")
 
     /**
@@ -68,6 +71,7 @@ internal object ReadyUpdate {
         openConnection: (URL) -> HttpURLConnection,
         updatesAvailable: Boolean = UpdateClient.UPDATES_AVAILABLE,
         pauseMillis: Long = UpdateClient.RESUME_PAUSE_MILLIS,
+        freeBytes: () -> Long = { context.cacheDir.usableSpace },
         check: (File) -> String? = { UpdateApkCheck.problem(context, it) },
     ): File {
         findIntact(context, release)?.let { return it }
@@ -79,7 +83,8 @@ internal object ReadyUpdate {
             val apk = File(partial, release.apkName)
             val load = { UpdateClient.downloadResuming(release.apkUrl, apk, openConnection, updatesAvailable, pauseMillis) { _, _ -> } }
             val continued = apk.length() > 0
-            load()
+            // The power may have been cut between the last byte and the rename.
+            if (!continued || matchesChecksum(apk) != true) load()
             if (continued && matchesChecksum(apk) != true) {
                 // The part from the earlier call was damaged, for example by a power cut.
                 apk.delete()
@@ -94,9 +99,32 @@ internal object ReadyUpdate {
             if (!partial.renameTo(destination)) throw IOException("Update storage is unavailable")
             return File(destination, release.apkName)
         } catch (failure: Throwable) {
-            if (failure is UpdateDamagedException || failure is UpdateRejectedException) partial.deleteRecursively()
+            if (!worthKeeping(failure) || freeBytes() < MINIMUM_FREE_BYTES) partial.deleteRecursively()
             throw failure
         }
+    }
+
+    private fun worthKeeping(failure: Throwable) =
+        failure !is UpdateDamagedException && failure !is UpdateRejectedException && failure !is DownloadRefusedException
+
+    private fun broken(context: Context, release: UpdateRelease) =
+        File(context.cacheDir, "update/" + BROKEN + UNSAFE.replace(release.tagName, "_"))
+
+    /**
+     * Gives [directory], which must not exist yet, the unfinished file of an earlier download from About.
+     * The move makes sure that two downloads never write to the same file.
+     */
+    fun takeOverBroken(context: Context, release: UpdateRelease, directory: File) {
+        val broken = broken(context, release)
+        broken.parentFile?.listFiles()?.filter { it.name.startsWith(BROKEN) && it != broken }?.forEach { it.deleteRecursively() }
+        broken.renameTo(directory)
+    }
+
+    /** Keeps the unfinished file in [directory] for [takeOverBroken], or deletes it when it is of no use. */
+    fun keepBroken(context: Context, release: UpdateRelease, directory: File, failure: Throwable? = null) {
+        val useful = (failure == null || worthKeeping(failure)) && File(directory, release.apkName).length() > 0 &&
+            context.cacheDir.usableSpace >= MINIMUM_FREE_BYTES
+        if (!useful || !directory.renameTo(broken(context, release))) directory.deleteRecursively()
     }
 
     fun discard(context: Context) {

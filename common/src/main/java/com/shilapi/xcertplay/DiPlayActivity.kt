@@ -110,11 +110,11 @@ import com.shilapi.xcertplay.update.UpdateAvailability
 import com.shilapi.xcertplay.update.UpdateCatalog
 import com.shilapi.xcertplay.update.UpdateChecksums
 import com.shilapi.xcertplay.update.UpdateClient
+import com.shilapi.xcertplay.update.UpdateDamagedException
 import com.shilapi.xcertplay.update.UpdateRelease
 import com.shilapi.xcertplay.update.UpdateRejectedException
 import com.shilapi.xcertplay.update.UpdateReleaseLookup
 import java.io.File
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -310,6 +310,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     private var updateSavedUri: Uri? = null
     /** Runs the check of the public update copy; tests run it inline. */
     /** Why Android would refuse a downloaded APK, or null; tests replace it because their APKs are not real. */
+    internal var updateResumePauseMillis = UpdateClient.RESUME_PAUSE_MILLIS
     internal var updateApkCheck: (File) -> String? = { UpdateApkCheck.problem(this, it) }
     internal var updateInstallWorker: (Runnable) -> Unit = { Thread(it, "diplay-update-install").start() }
     @Volatile private var updateStage = UpdateStage.IDLE
@@ -3435,6 +3436,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         Thread({
             // Each attempt owns its files, including across activity recreation.
             val directory = File(cacheDir, "update/${java.util.UUID.randomUUID()}")
+            var started: UpdateRelease? = null
             val outcome = runCatching {
                 // The cached release can be a day old. Download the newest one.
                 val newest = latestRelease() ?: throw NoNewerReleaseException()
@@ -3448,10 +3450,14 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                     UpdateAvailability.save(this, newest)
                 }
                 refreshUpdateUi(generation)
+                started = newest
+                ReadyUpdate.takeOverBroken(this, newest, directory)
                 val checksumsFile = File(directory, UpdateCatalog.CHECKSUMS_FILE)
                 UpdateClient.download(release.checksumsUrl, checksumsFile, updatesAvailable = updatesAvailable) { _, _ -> }
                 val apkFile = File(directory, release.apkName)
-                UpdateClient.downloadResuming(release.apkUrl, apkFile, updatesAvailable = updatesAvailable) { written, total ->
+                UpdateClient.downloadResuming(
+                    release.apkUrl, apkFile, updatesAvailable = updatesAvailable, pauseMillis = updateResumePauseMillis,
+                ) { written, total ->
                     val percent = total?.takeIf { it > 0 }?.let { (written * 100 / it).toInt() } ?: return@downloadResuming
                     if (percent != updateProgress) {
                         updateProgress = percent
@@ -3465,12 +3471,12 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 val expected = UpdateChecksums.parse(checksumsFile.readText())
                 val actual = UpdateChecksums.sha256Hex(apkFile)
                 if (!UpdateChecksums.matches(expected, release.apkName, actual)) {
-                    throw IOException("Checksum mismatch for ${release.apkName}")
+                    throw UpdateDamagedException(release.apkName)
                 }
                 updateApkCheck(apkFile)?.let { throw UpdateRejectedException(it) }
                 apkFile
-            }.onFailure {
-                directory.deleteRecursively()
+            }.onFailure { failure ->
+                started?.let { ReadyUpdate.keepBroken(this, it, directory, failure) }
                 ReadyUpdate.handledByDriver = null
             }
             val saved = outcome.getOrNull()?.let { UpdateApkExport.copy(applicationContext, it) }
