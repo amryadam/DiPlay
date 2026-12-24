@@ -68,8 +68,8 @@ class ReadyUpdateTest {
         return UpdateRelease("v0.2.23-monjaro.$build", "DiPlay-$build.apk", "$root/apk", "$root/sums")
     }
 
-    private fun fetch(release: UpdateRelease, problem: String? = null): File = ReadyUpdate.fetch(
-        context, release, { it.openConnection() as HttpURLConnection }, updatesAvailable = true, pauseMillis = 0, check = { problem })
+    private fun fetch(release: UpdateRelease, problem: String? = null, freeBytes: Long = Long.MAX_VALUE): File = ReadyUpdate.fetch(
+        context, release, { it.openConnection() as HttpURLConnection }, updatesAvailable = true, pauseMillis = 0, freeBytes = { freeBytes }, check = { problem })
 
     private fun assertNothingLeft(release: UpdateRelease) {
         assertNull(ReadyUpdate.find(context, release))
@@ -108,6 +108,40 @@ class ReadyUpdateTest {
 
         assertArrayEquals(apk, fetch(release(1)).readBytes())
         assertEquals(listOf(40_000), starts.toList())
+    }
+
+    @Test fun aBrokenDownloadThatIsAlreadyWholeIsNotDownloadedAgain() {
+        breakOff(release(1))
+        File(context.cacheDir, "update/ready").walk().single { it.name == "DiPlay-1.apk" }.writeBytes(apk)
+
+        assertArrayEquals(apk, fetch(release(1)).readBytes())
+        assertEquals(emptyList<Int>(), starts.toList())
+    }
+
+    @Test fun aBrokenDownloadThatFilledTheStorageIsNotKept() {
+        dropAt = 40_000
+        assertThrows(IOException::class.java) { fetch(release(1), freeBytes = 1024) }
+        assertNothingLeft(release(1))
+    }
+
+    @Test fun onlyTheNextAttemptForTheSameReleaseTakesOverABrokenOne() {
+        fun attempt(name: String) = File(context.cacheDir, "update/$name").apply { deleteRecursively() }
+        val first = attempt("first").apply { mkdirs() }
+        File(first, "DiPlay-1.apk").writeBytes(ByteArray(10))
+        ReadyUpdate.keepBroken(context, release(1), first)
+        assertFalse(first.exists())
+
+        val second = attempt("second")
+        ReadyUpdate.takeOverBroken(context, release(1), second)
+        assertEquals(10L, File(second, "DiPlay-1.apk").length())
+        val third = attempt("third")
+        ReadyUpdate.takeOverBroken(context, release(1), third)
+        assertFalse(third.exists())
+
+        ReadyUpdate.keepBroken(context, release(1), second)
+        ReadyUpdate.takeOverBroken(context, release(2), third)
+        assertFalse(third.exists())
+        assertTrue(File(context.cacheDir, "update").walk().none { it.name == "DiPlay-1.apk" })
     }
 
     @Test fun aBrokenDownloadIsNotContinuedForAnotherRelease() {

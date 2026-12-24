@@ -598,6 +598,55 @@ class ManualUpdateUiTest {
         }
     }
 
+    @Test fun theNextDownloadFromAboutContinuesABrokenOne() {
+        val apk = ByteArray(100 * 1024) { (it % 251).toByte() }
+        val starts = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val online = java.util.concurrent.atomic.AtomicBoolean()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/sums") { exchange ->
+            val text = "${UpdateChecksums.sha256Hex(apk.inputStream())}  DiPlay-99.0.0.apk\n".toByteArray()
+            exchange.sendResponseHeaders(200, text.size.toLong())
+            exchange.responseBody.use { it.write(text) }
+        }
+        server.createContext("/apk") { exchange ->
+            val start = exchange.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            if (online.get()) starts += start
+            if (start > 0) exchange.responseHeaders.add("Content-Range", "bytes $start-${apk.size - 1}/${apk.size}")
+            exchange.sendResponseHeaders(if (start > 0) 206 else 200, (apk.size - start).toLong())
+            val end = if (online.get()) apk.size else maxOf(start, 40_000)
+            exchange.responseBody.write(apk, start, end - start)
+            exchange.responseBody.flush()
+            exchange.close()
+        }
+        server.start()
+        try {
+            val root = "http://${server.address.hostString}:${server.address.port}"
+            val served = release().copy(apkUrl = "$root/apk", checksumsUrl = "$root/sums")
+            UpdateAvailability.save(application, served)
+            val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
+            val activity = controller.get()
+            activity.latestReleaseSupplier = { served }
+            activity.updateApkCheck = { null }
+            activity.updateResumePauseMillis = 0
+            openAboutCategory(activity)
+
+            button(activity, R.string.update_download).performClick()
+            waitForUpdateThreads()
+            assertEquals("FAILED", stage(activity))
+
+            online.set(true)
+            button(activity, R.string.update_check).performClick()
+            waitForUpdateThreads()
+            button(activity, R.string.update_download).performClick()
+            waitForUpdateThreads()
+            assertEquals("READY", stage(activity))
+            assertEquals(listOf(40_000), starts.toList())
+            controller.pause().stop().destroy()
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test fun aDownloadThatAndroidWouldRefuseIsNotInstallable() = serveUpdate { served ->
         UpdateAvailability.save(application, served)
         val controller = Robolectric.buildActivity(DiPlayActivity::class.java).setup()
