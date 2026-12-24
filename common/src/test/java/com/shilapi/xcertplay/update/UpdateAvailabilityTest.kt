@@ -50,7 +50,8 @@ class UpdateAvailabilityTest {
 
     @Test fun reportShowsStateWithRelativeAges() {
         assertEquals(
-            "Update check: background=on; lastSuccess=never; cachedRelease=none; offerDialog=off; promptedFor=none; " +
+            "Update check: background=on; lastSuccess=never; cachedRelease=none; autoDownload=on; rejected=none; " +
+                "offerDialog=off; promptedFor=none; " +
                 "lastResult=none (never); lastInstall=none (never)",
             UpdateAvailability.report(context, 10_000_000L),
         )
@@ -60,7 +61,8 @@ class UpdateAvailabilityTest {
         UpdateAvailability.recordInstall(context, 10_000_000L - 2 * 60_000, "chooser uri=public installers=2")
         UpdateAvailability.saveBackgroundChecksEnabled(context, false)
         assertEquals(
-            "Update check: background=off; lastSuccess=5 min ago; cachedRelease=v0.2.16; offerDialog=off; promptedFor=none; " +
+            "Update check: background=off; lastSuccess=5 min ago; cachedRelease=v0.2.16; autoDownload=on; rejected=none; " +
+                "offerDialog=off; promptedFor=none; " +
                 "lastResult=no validated network (attempt 2) (1 min ago); " +
                 "lastInstall=chooser uri=public installers=2 (2 min ago)",
             UpdateAvailability.report(context, 10_000_000L),
@@ -79,7 +81,8 @@ class UpdateAvailabilityTest {
         UpdateAvailability.clear(context)
         assertFalse(UpdateAvailability.shouldPrompt(context, release))
         assertEquals(
-            "Update check: background=on; lastSuccess=never; cachedRelease=none; offerDialog=off; promptedFor=v0.2.16; " +
+            "Update check: background=on; lastSuccess=never; cachedRelease=none; autoDownload=on; rejected=none; " +
+                "offerDialog=off; promptedFor=v0.2.16; " +
                 "lastResult=none (never); lastInstall=none (never)",
             UpdateAvailability.report(context, 10_000_000L),
         )
@@ -113,7 +116,17 @@ class UpdateAvailabilityTest {
         assertTrue(UpdateAvailability.shouldPrompt(context, release("v0.2.17")))
     }
 
-    @Test fun checksAtMostOncePerDayButRecoversFromAClockReset() {
+    @Test fun automaticDownloadsDefaultOnAndPersistTheChoice() {
+        assertTrue(UpdateAvailability.autoDownloadEnabled(context))
+        UpdateAvailability.saveAutoDownloadEnabled(context, false)
+        assertFalse(UpdateAvailability.autoDownloadEnabled(context))
+    }
+
+    @Test fun checksRunEverySixHours() {
+        assertEquals(6L * 60 * 60 * 1000, UpdateAvailability.CHECK_INTERVAL_MILLIS)
+    }
+
+    @Test fun checksAtMostOncePerIntervalButRecoversFromAClockReset() {
         val now = 10L * UpdateAvailability.CHECK_INTERVAL_MILLIS
         assertTrue(UpdateAvailability.shouldCheck(context, now))
         UpdateAvailability.recordAttempt(context, now)

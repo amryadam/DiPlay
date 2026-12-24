@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.update
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -14,11 +15,17 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.shilapi.xcertplay.CarPlayBackgroundSession
+import java.io.File
+import java.net.HttpURLConnection
 import java.util.concurrent.TimeUnit
 
 internal object BackgroundUpdatePolicy {
     /** A stored but inactive session is connecting or recovering. Active sessions are safe. */
     fun connectionBusy(hasSession: Boolean, active: Boolean): Boolean = hasSession && !active
+
+    /** Whether [release] still has to be downloaded. [ready] is its verified download, if there is one. */
+    fun downloadDue(enabled: Boolean, release: UpdateRelease?, ready: File?, rejected: Boolean): Boolean =
+        enabled && release != null && ready == null && !rejected
 }
 
 internal class BackgroundUpdateWorker(
@@ -40,32 +47,69 @@ internal class BackgroundUpdateWorker(
             return retryOrGiveUp("session busy")
         }
         val now = System.currentTimeMillis()
-        if (!UpdateAvailability.shouldCheck(applicationContext, now)) return Result.success()
+        val installedVersion = applicationContext.packageManager
+            .getPackageInfo(applicationContext.packageName, 0).versionName
+        // A dev build with no parsable version would otherwise show a permanent banner.
+        if (installedVersion == null || UpdateVersion.parse(installedVersion) == null) return Result.success()
+        var release = UpdateAvailability.available(applicationContext, installedVersion)
+        val checkDue = UpdateAvailability.shouldCheck(applicationContext, now)
+        // A download that failed earlier is tried again even when the next check is hours away.
+        if (!checkDue && !downloadDue(release)) return Result.success()
         val connectivity = applicationContext.getSystemService(ConnectivityManager::class.java)
             ?: return Result.success()
         val network = runCatching { InternetNetworkSelector.select(connectivity) }
             .onFailure { Log.i(TAG, "network lookup failed", it) }
             .getOrNull() ?: return retryOrGiveUp("no validated network")
-        val installedVersion = applicationContext.packageManager
-            .getPackageInfo(applicationContext.packageName, 0).versionName
-        // A dev build with no parsable version would otherwise show a permanent banner.
-        if (installedVersion == null || UpdateVersion.parse(installedVersion) == null) return Result.success()
-        return try {
-            val release = UpdateReleaseLookup.latest(
-                installedVersion = installedVersion,
-                userAgent = "DiPlay/$installedVersion",
-                openConnection = network::openConnection,
-                updatesAvailable = updatesAvailable,
-            )
-            if (release == null) UpdateAvailability.clear(applicationContext)
-            else UpdateAvailability.save(applicationContext, release)
-            UpdateAvailability.recordAttempt(applicationContext, now)
-            UpdateAvailability.recordResult(applicationContext, now, if (release == null) "up to date" else "found ${release.tagName}")
-            Result.success()
-        } catch (failure: Exception) {
-            Log.i(TAG, "background update check failed", failure)
-            retryOrGiveUp("fetch failed: ${failure.javaClass.simpleName}")
+        if (checkDue) {
+            try {
+                release = UpdateReleaseLookup.latest(
+                    installedVersion = installedVersion,
+                    userAgent = "DiPlay/$installedVersion",
+                    openConnection = network::openConnection,
+                    updatesAvailable = updatesAvailable,
+                )
+                if (release == null) UpdateAvailability.clear(applicationContext)
+                else UpdateAvailability.save(applicationContext, release)
+                UpdateAvailability.recordAttempt(applicationContext, now)
+                UpdateAvailability.recordResult(applicationContext, now, if (release == null) "up to date" else "found ${release.tagName}")
+            } catch (failure: Exception) {
+                Log.i(TAG, "background update check failed", failure)
+                return retryOrGiveUp("fetch failed: ${failure.javaClass.simpleName}")
+            }
         }
+        val wanted = release
+        if (wanted == null) {
+            // Nothing newer than the installed app is left, so an older download is of no use.
+            ReadyUpdate.discard(applicationContext)
+            return Result.success()
+        }
+        return if (downloadDue(wanted)) download(wanted, network) else Result.success()
+    }
+
+    private fun downloadDue(release: UpdateRelease?): Boolean = BackgroundUpdatePolicy.downloadDue(
+        enabled = UpdateAvailability.autoDownloadEnabled(applicationContext),
+        release = release,
+        ready = release?.let { ReadyUpdate.find(applicationContext, it) },
+        rejected = release != null && UpdateAvailability.rejected(applicationContext, release),
+    )
+
+    private fun download(release: UpdateRelease, network: Network): Result = try {
+        ReadyUpdate.fetch(
+            applicationContext,
+            release,
+            openConnection = { network.openConnection(it) as HttpURLConnection },
+            updatesAvailable = updatesAvailable,
+        )
+        UpdateAvailability.recordResult(applicationContext, System.currentTimeMillis(), "ready ${release.tagName}")
+        Result.success()
+    } catch (refused: UpdateRejectedException) {
+        Log.w(TAG, "background update refused", refused)
+        UpdateAvailability.recordRejected(applicationContext, release)
+        UpdateAvailability.recordResult(applicationContext, System.currentTimeMillis(), "refused ${release.tagName}")
+        Result.success()
+    } catch (failure: Exception) {
+        Log.i(TAG, "background update download failed", failure)
+        retryOrGiveUp("download failed: ${failure.javaClass.simpleName}")
     }
 
     private fun retryOrGiveUp(reason: String): Result {
@@ -98,17 +142,18 @@ internal object BackgroundUpdateScheduler {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val periodic = PeriodicWorkRequestBuilder<BackgroundUpdateWorker>(24, TimeUnit.HOURS, 6, TimeUnit.HOURS)
+        val periodic = PeriodicWorkRequestBuilder<BackgroundUpdateWorker>(6, TimeUnit.HOURS, 1, TimeUnit.HOURS)
             .setConstraints(constraints)
             .setInitialDelay(10, TimeUnit.MINUTES)
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 5, TimeUnit.MINUTES)
             .build()
-        manager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, periodic)
+        // UPDATE, so an app that was scheduled with a longer interval takes this one.
+        manager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.UPDATE, periodic)
 
         val afterOpen = OneTimeWorkRequestBuilder<BackgroundUpdateWorker>()
             .setConstraints(constraints)
             .setInitialDelay(2, TimeUnit.MINUTES)
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 5, TimeUnit.MINUTES)
             .build()
         manager.enqueueUniqueWork(OPEN_WORK, ExistingWorkPolicy.KEEP, afterOpen)
     }

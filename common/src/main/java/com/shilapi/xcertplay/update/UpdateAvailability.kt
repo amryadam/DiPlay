@@ -2,7 +2,7 @@ package com.shilapi.xcertplay.update
 
 import android.content.Context
 
-/** Durable metadata only. APK downloads always remain an explicit foreground action. */
+/** Durable metadata only. [ReadyUpdate] keeps the APK that was downloaded in the background. */
 internal object UpdateAvailability {
     private const val PREFERENCES = "diplay_update_availability"
     private const val TAG = "tag"
@@ -12,6 +12,8 @@ internal object UpdateAvailability {
     private const val RELEASE_NOTES = "release_notes"
     private const val LAST_ATTEMPT_MILLIS = "last_attempt_millis"
     private const val BACKGROUND_CHECKS = "background_checks"
+    private const val AUTO_DOWNLOAD = "auto_download"
+    private const val REJECTED_TAG = "rejected_tag"
     private const val LAST_RESULT = "last_result"
     private const val LAST_RESULT_MILLIS = "last_result_millis"
     private const val LAST_INSTALL = "last_install"
@@ -19,7 +21,7 @@ internal object UpdateAvailability {
     private const val PROMPTED_TAG = "prompted_tag"
     private const val OFFER_DIALOG = "offer_dialog"
 
-    internal const val CHECK_INTERVAL_MILLIS = 24L * 60 * 60 * 1000
+    internal const val CHECK_INTERVAL_MILLIS = 6L * 60 * 60 * 1000
 
     private fun preferences(context: Context) =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -29,6 +31,21 @@ internal object UpdateAvailability {
 
     fun saveBackgroundChecksEnabled(context: Context, enabled: Boolean) {
         preferences(context).edit().putBoolean(BACKGROUND_CHECKS, enabled).apply()
+    }
+
+    fun autoDownloadEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(AUTO_DOWNLOAD, true)
+
+    fun saveAutoDownloadEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(AUTO_DOWNLOAD, enabled).apply()
+    }
+
+    /** A release that Android would refuse to install is not downloaded by itself again and again. */
+    fun rejected(context: Context, release: UpdateRelease): Boolean =
+        preferences(context).getString(REJECTED_TAG, null) == release.tagName
+
+    fun recordRejected(context: Context, release: UpdateRelease) {
+        preferences(context).edit().putString(REJECTED_TAG, release.tagName).apply()
     }
 
     /**
@@ -120,6 +137,8 @@ internal object UpdateAvailability {
             ?.let { "${(nowMillis - it).coerceAtLeast(0L) / 60_000} min ago" } ?: "never"
         return "Update check: background=${if (backgroundChecksEnabled(context)) "on" else "off"}; " +
             "lastSuccess=${age(LAST_ATTEMPT_MILLIS)}; cachedRelease=${values.getString(TAG, null) ?: "none"}; " +
+            "autoDownload=${if (autoDownloadEnabled(context)) "on" else "off"}; " +
+            "rejected=${values.getString(REJECTED_TAG, null) ?: "none"}; " +
             "offerDialog=${if (offerDialogEnabled(context)) "on" else "off"}; " +
             "promptedFor=${values.getString(PROMPTED_TAG, null) ?: "none"}; " +
             "lastResult=${values.getString(LAST_RESULT, null) ?: "none"} (${age(LAST_RESULT_MILLIS)}); " +
