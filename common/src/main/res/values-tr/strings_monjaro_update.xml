@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">Güncelleme hazır</string>
+    <string name="settings_update_checks_every_six_hours">DiPlay altı saatte bir GitHub\'da yeni bir sürüm olup olmadığını kontrol eder ve bunu ana ekranda gösterir.</string>
+    <string name="settings_update_auto_download">Güncellemeleri otomatik indir</string>
+    <string name="settings_update_auto_download_description">DiPlay yeni sürümü kendisi indirir, yaklaşık 20 MB. Yalnızca Yükle\'ye dokunduğunuzda yüklenir.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">Обновление готово</string>
+    <string name="settings_update_checks_every_six_hours">Каждые шесть часов DiPlay проверяет GitHub на новую версию и показывает её на главном экране.</string>
+    <string name="settings_update_auto_download">Загружать обновления автоматически</string>
+    <string name="settings_update_auto_download_description">DiPlay сам загружает новую версию, около 20 МБ. Она устанавливается только после нажатия «Установить».</string>
+</resources>

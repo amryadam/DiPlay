@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">Bản cập nhật đã sẵn sàng</string>
+    <string name="settings_update_checks_every_six_hours">Cứ sáu giờ một lần, DiPlay kiểm tra phiên bản mới trên GitHub và hiện nó trên màn hình chính.</string>
+    <string name="settings_update_auto_download">Tự động tải bản cập nhật</string>
+    <string name="settings_update_auto_download_description">DiPlay tự tải phiên bản mới, khoảng 20 MB. Bản cập nhật chỉ được cài đặt khi bạn nhấn Cài đặt.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ready_home">업데이트 준비 완료</string>
+    <string name="settings_update_checks_every_six_hours">DiPlay가 6시간마다 GitHub에서 새 버전을 확인해 홈 화면에 표시합니다.</string>
+    <string name="settings_update_auto_download">업데이트 자동 다운로드</string>
+    <string name="settings_update_auto_download_description">DiPlay가 새 버전(약 20 MB)을 자동으로 다운로드합니다. 설치를 탭해야만 설치됩니다.</string>
+</resources>

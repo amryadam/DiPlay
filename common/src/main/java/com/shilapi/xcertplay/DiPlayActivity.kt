@@ -104,11 +104,14 @@ import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.update.BackgroundUpdateScheduler
 import com.shilapi.xcertplay.update.NoNewerReleaseException
 import com.shilapi.xcertplay.update.UpdateApkExport
+import com.shilapi.xcertplay.update.ReadyUpdate
+import com.shilapi.xcertplay.update.UpdateApkCheck
 import com.shilapi.xcertplay.update.UpdateAvailability
 import com.shilapi.xcertplay.update.UpdateCatalog
 import com.shilapi.xcertplay.update.UpdateChecksums
 import com.shilapi.xcertplay.update.UpdateClient
 import com.shilapi.xcertplay.update.UpdateRelease
+import com.shilapi.xcertplay.update.UpdateRejectedException
 import com.shilapi.xcertplay.update.UpdateReleaseLookup
 import java.io.File
 import java.io.IOException
@@ -306,6 +309,8 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     private var updateSavedPath: String? = null
     private var updateSavedUri: Uri? = null
     /** Runs the check of the public update copy; tests run it inline. */
+    /** Why Android would refuse a downloaded APK, or null; tests replace it because their APKs are not real. */
+    internal var updateApkCheck: (File) -> String? = { UpdateApkCheck.problem(this, it) }
     internal var updateInstallWorker: (Runnable) -> Unit = { Thread(it, "diplay-update-install").start() }
     @Volatile private var updateStage = UpdateStage.IDLE
     @Volatile private var backupServer: SettingsBackupServer? = null
@@ -441,6 +446,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         }
         scheduleBackgroundUpdateChecks()
         availableUpdate = if (updatesAvailable) UpdateAvailability.available(this, version()) else null
+        adoptReadyUpdate()
         enforceInterfaceSize()
         refreshAppearance()
         rememberLaunchAppearance()
@@ -703,6 +709,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // The background check runs two minutes after opening, usually while CarPlay is in front: what it
         // found shows when DiPlay comes back, not only after the activity is created again.
         availableUpdate = if (updatesAvailable) UpdateAvailability.available(this, version()) else null
+        adoptReadyUpdate()
         if (clusterMapAwaitsOverlay) {
             clusterMapAwaitsOverlay = false
             if (Settings.canDrawOverlays(this)) {
@@ -1223,7 +1230,8 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         else right.addView(space(12))
         right.addView(label(getString(R.string.home_public_preview, version()), 12, MUTED).apply { letterSpacing = .08f })
         if (updatesAvailable) availableUpdate?.let { release ->
-            val message = getString(R.string.update_available_home)
+            val message = getString(
+                if (readyToInstall(release)) R.string.update_ready_home else R.string.update_available_home)
             val tint = { alpha: Int -> (WARNING and 0x00FFFFFF) or (alpha shl 24) }
             val chip = GradientDrawable().apply {
                 setColor(tint(0x26))
@@ -3048,6 +3056,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 updateMessage = null
                 updateStage = UpdateStage.AVAILABLE
                 availableUpdate = release
+                adoptReadyUpdate()
             }
         }
         settingsPageTitle(content, getString(R.string.about_diplay), getString(R.string.carplay_at_home_in_your_car))
@@ -3056,8 +3065,11 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             if (updatesAvailable) {
                 card.addView(updateRow())
                 toggle(card, getString(R.string.settings_background_update_checks),
-                    getString(R.string.settings_background_update_checks_description),
+                    getString(R.string.settings_update_checks_every_six_hours),
                     UpdateAvailability.backgroundChecksEnabled(this)) { UpdateAvailability.saveBackgroundChecksEnabled(this, it) }
+                toggle(card, getString(R.string.settings_update_auto_download),
+                    getString(R.string.settings_update_auto_download_description),
+                    UpdateAvailability.autoDownloadEnabled(this)) { UpdateAvailability.saveAutoDownloadEnabled(this, it) }
                 // Off by default: a dialog on a car screen is the driver's choice (#945).
                 toggle(card, getString(R.string.settings_update_offer_dialog),
                     getString(R.string.settings_update_offer_dialog_description),
@@ -3268,6 +3280,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                         } else {
                             UpdateAvailability.save(this, release)
                             updateStage = if (keepsDownload) UpdateStage.READY else UpdateStage.AVAILABLE
+                            adoptReadyUpdate()
                         }
                         render()
                     },
@@ -3289,11 +3302,31 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
 
     private fun latestRelease(): UpdateRelease? = latestReleaseSupplier()
 
+    private fun readyToInstall(release: UpdateRelease): Boolean =
+        updateStage == UpdateStage.READY && updateRelease?.tagName == release.tagName && updateFile?.isFile == true
+
+    /** Offers Install at once for a release that was downloaded and verified in the background. */
+    private fun adoptReadyUpdate() {
+        val release = availableUpdate ?: return
+        if (updateStage == UpdateStage.CHECKING || updateStage == UpdateStage.DOWNLOADING ||
+            updateStage == UpdateStage.VERIFYING || readyToInstall(release)) return
+        val file = ReadyUpdate.find(this, release) ?: return
+        updateRelease = release
+        updateFile = file
+        updateSavedPath = null
+        updateSavedUri = null
+        updateMessage = null
+        updateStage = UpdateStage.READY
+    }
+
     private fun openAvailableUpdate(release: UpdateRelease) {
         if (!updatesAvailable) return
-        updateRelease = release
-        updateMessage = null
-        updateStage = UpdateStage.AVAILABLE
+        if (!readyToInstall(release)) {
+            updateRelease = release
+            updateMessage = null
+            updateStage = UpdateStage.AVAILABLE
+            adoptReadyUpdate()
+        }
         page = "settings"
         settingsCategory = SettingsCategory.ABOUT
         render()
@@ -3418,6 +3451,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 if (!UpdateChecksums.matches(expected, release.apkName, actual)) {
                     throw IOException("Checksum mismatch for ${release.apkName}")
                 }
+                updateApkCheck(apkFile)?.let { throw UpdateRejectedException(it) }
                 apkFile
             }.onFailure { directory.deleteRecursively() }
             val saved = outcome.getOrNull()?.let { UpdateApkExport.copy(applicationContext, it) }
@@ -3458,7 +3492,15 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         if (!updatesAvailable) return
         // No unknown-sources pre-check: some head units answer its settings page with "Not supported yet".
         // The chosen installer asks for that permission itself.
-        installApk(updateFile ?: return)
+        val file = updateFile ?: return
+        if (!file.isFile) {
+            // Android cleared the cache since the download, so it has to be downloaded again.
+            updateFile = null
+            updateStage = UpdateStage.AVAILABLE
+            render()
+            return
+        }
+        installApk(file)
     }
 
     private fun installApk(file: File) {
