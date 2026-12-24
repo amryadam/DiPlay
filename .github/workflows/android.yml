@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  # Results that are already known for the same inputs are reused. Runs on main fill this cache.
+  GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -38,6 +41,10 @@ jobs:
         with:
           packages: platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358
       - uses: gradle/actions/setup-gradle@v4
+      - name: Let the tests use every processor
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/ci.init.gradle ~/.gradle/init.d/
       - name: Unit tests, lint and source-only debug build
         run: ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :home:testDebugUnitTest :mobile:lintDebug :home:lintDebug :maphost:lintDebug :mobile:assembleDebug :home:assembleDebug :maphost:assembleDebug --stacktrace
       - name: Report Robolectric jars that are not in the list
