@@ -123,3 +123,40 @@ With the car parked, open **Settings → Location → Report location to iPhone*
 - With CarPlay connected, the media key turns the joystick on (toast with the keys, "Joystick on" on the dashboard where the song shows). Previous/next and the volume roller move CarPlay's focus on the main screen (lists, the Maps side panel), play/pause selects and the custom key goes back. The media key turns it off and every key has its usual action again; the custom key switches the map zoom again.
 - With "Joystick turns off by itself" on, the joystick ends 15 seconds after the last press and when a route starts; with it off, it stays on until the media key. Disconnect CarPlay or turn the setting off while it is on: it must be off afterwards.
 - Without a CarPlay session the media key opens BYD media. During a CarPlay or Bluetooth call every key keeps its usual action, and no press loses its release.
+
+## Definition of done
+
+Before merging a work branch into `dev` or claiming a task is complete:
+
+- Run the unit tests and lint from [BUILD.md](BUILD.md) or [AGENTS.md](../AGENTS.md) locally and confirm every case passes.
+- If `scripts/verify` exists and is executable, run it and confirm it passes (`.githooks/pre-push` also executes it automatically on pushes to `dev`).
+- Run the comment-standards self-tests and repository scan:
+
+```bash
+python3 scripts/test/comment_standards_test.py
+python3 scripts/comment-standards-check.py
+```
+
+- Run the git flow check and `shellcheck` on any modified shell scripts or hooks:
+
+```bash
+bash scripts/flow-check
+```
+
+- Update any living documentation under `docs/` or `docs/features/` contradicted or outdated by the change in the same commit.
+
+## What GitHub checks
+
+- `flow.yml` runs on every branch and pull request.
+  It checks the branch rules, comments and shell scripts, and runs no tests, so it finishes quickly.
+- `android.yml` is upstream's own check.
+  It runs the full tests on every pull request and on `main`.
+- `monjaro-release.yml` runs the tests again before it signs a version.
+
+`.githooks/pre-push` runs `scripts/verify` before a push to `dev`.
+That script refuses signing keys, authentication files and built apps, because this repository is public.
+
+## Manual test runs
+
+Store reports of tests in the car under `docs/dev/test-runs/` using filenames of the form `YYYY-MM-DD-HHMM-<topic>.md`.
+Leave out addresses, locations, phone names and other personal details.
