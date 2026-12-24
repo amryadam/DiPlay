@@ -122,10 +122,6 @@ class UpdateAvailabilityTest {
         assertFalse(UpdateAvailability.autoDownloadEnabled(context))
     }
 
-    @Test fun checksRunEverySixHours() {
-        assertEquals(6L * 60 * 60 * 1000, UpdateAvailability.CHECK_INTERVAL_MILLIS)
-    }
-
     @Test fun checksAtMostOncePerIntervalButRecoversFromAClockReset() {
         val now = 10L * UpdateAvailability.CHECK_INTERVAL_MILLIS
         assertTrue(UpdateAvailability.shouldCheck(context, now))

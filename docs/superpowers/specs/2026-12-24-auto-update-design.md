@@ -56,9 +56,10 @@ DIPLAY_BUILD_NUMBER: "5"               # 1 to 999, taken from the tag
 
 ### Checking and downloading
 
-- Check two minutes after DiPlay opens, and at most every 6 hours.
+- Check two minutes after DiPlay opens, and then about every 6 hours.
 - Retry 5 minutes after a failed attempt, because the car often gets internet late.
 - Download over any working internet, about 20 MB, once per release.
+- Check the saved file again before installing, because a car can cut the power at any moment.
 - A setting turns automatic downloads off; it is on by default.
 
 ### Before offering to install

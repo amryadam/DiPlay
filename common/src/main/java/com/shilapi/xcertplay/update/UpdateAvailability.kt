@@ -21,7 +21,8 @@ internal object UpdateAvailability {
     private const val PROMPTED_TAG = "prompted_tag"
     private const val OFFER_DIALOG = "offer_dialog"
 
-    internal const val CHECK_INTERVAL_MILLIS = 6L * 60 * 60 * 1000
+    // An hour below the six-hour schedule: a run that comes a little early must not wait for the next one.
+    internal const val CHECK_INTERVAL_MILLIS = 5L * 60 * 60 * 1000
 
     private fun preferences(context: Context) =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)

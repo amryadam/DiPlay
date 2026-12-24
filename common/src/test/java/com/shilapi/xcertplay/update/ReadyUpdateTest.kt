@@ -116,6 +116,25 @@ class ReadyUpdateTest {
         assertNotNull(ReadyUpdate.find(context, release(2)))
     }
 
+    @Test fun aFileDamagedByAPowerCutIsDownloadedAgain() {
+        val file = fetch(release(1))
+        file.writeBytes(ByteArray(0))
+
+        assertEquals(false, ReadyUpdate.matchesChecksum(file))
+        assertNull(ReadyUpdate.findIntact(context, release(1)))
+        assertArrayEquals(apk, fetch(release(1)).readBytes())
+        assertEquals(2, downloads.get())
+    }
+
+    @Test fun twoChecksAtTheSameTimeDownloadOnce() {
+        val files = java.util.Collections.synchronizedList(mutableListOf<File>())
+        val checks = List(2) { Thread { files += fetch(release(1)) }.apply { start() } }
+        checks.forEach { it.join(10_000) }
+
+        assertEquals(2, files.size)
+        assertEquals(1, downloads.get())
+    }
+
     @Test fun aClearedCacheIsNotFound() {
         fetch(release(1))
         context.cacheDir.deleteRecursively()

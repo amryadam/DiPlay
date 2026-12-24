@@ -322,6 +322,8 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     @Volatile private var updateProgress: Int? = null
     private var updateRelease: UpdateRelease? = null
     private var updateFile: File? = null
+    /** The background download became ready, and the driver has not seen that in About or in the offer yet. */
+    private var readyUpdateIsNews = false
     private var updateMessage: String? = null
     private var carButtonCard: LinearLayout? = null
     private var bydAdbControls: LinearLayout? = null
@@ -3059,6 +3061,10 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 adoptReadyUpdate()
             }
         }
+        if (searchIndexSink == null) {
+            // The driver sees the Install button now, so it needs no dialog later.
+            readyUpdateIsNews = false
+        }
         settingsPageTitle(content, getString(R.string.about_diplay), getString(R.string.carplay_at_home_in_your_car))
         section(content, getString(R.string.about_public_preview_prefix, version())) { card ->
             card.addView(label(getString(R.string.an_independent_carplay_receiver_for_android_head_units_wir), 17, TEXT))
@@ -3317,6 +3323,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         updateSavedUri = null
         updateMessage = null
         updateStage = UpdateStage.READY
+        readyUpdateIsNews = true
     }
 
     private fun openAvailableUpdate(release: UpdateRelease) {
@@ -3357,10 +3364,13 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         if (!UpdateAvailability.backgroundChecksEnabled(this)) return
         // About is checking, downloading or has an update ready to install.
         if (updateStage == UpdateStage.CHECKING || updateStage == UpdateStage.DOWNLOADING ||
-            updateStage == UpdateStage.VERIFYING || updateStage == UpdateStage.READY) return
+            updateStage == UpdateStage.VERIFYING) return
         val release = UpdateAvailability.available(this, version()) ?: return
+        // The background check may have finished the download since this page was drawn.
+        if (availableUpdate?.tagName == release.tagName && updateStage != UpdateStage.READY) adoptReadyUpdate()
+        val ready = readyUpdateIsNews && readyToInstall(release)
         // About already showed this one. A release found after that visit is still news.
-        if (updateRelease?.tagName == release.tagName) return
+        if (!ready && (updateStage == UpdateStage.READY || updateRelease?.tagName == release.tagName)) return
         if (!UpdateAvailability.shouldPrompt(this, release)) return
         // The check may have found the release after this page was drawn. Home must show the same
         // notice the offer names, also after **Later** dismisses it.
@@ -3373,13 +3383,18 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // covered or withdrawn before an answer leave it news.
         val answered = { UpdateAvailability.recordPrompt(this, release) }
         val dialog = appDialogBuilder()
-            .setTitle(getString(R.string.update_available_home))
-            .setMessage(getString(R.string.update_available_dialog_message, release.tagName))
-            .setPositiveButton(getString(R.string.update_download)) { _, _ ->
+            .setTitle(getString(if (ready) R.string.update_ready_home else R.string.update_available_home))
+            .setMessage(
+                if (ready) getString(R.string.update_latest_version, release.tagName)
+                else getString(R.string.update_available_dialog_message, release.tagName))
+            .setPositiveButton(
+                if (ready) getString(R.string.update_install, release.tagName) else getString(R.string.update_download)
+            ) { _, _ ->
                 answered()
                 availableUpdate = release
                 openAvailableUpdate(release)
-                downloadUpdate()
+                // A finished download is installed from About, where its Install button now is.
+                if (!readyToInstall(release)) downloadUpdate()
             }
             .setNegativeButton(getString(R.string.later)) { _, _ -> answered() }
             .setOnCancelListener { answered() }
@@ -3424,6 +3439,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 // The cached release can be a day old. Download the newest one.
                 val newest = latestRelease() ?: throw NoNewerReleaseException()
                 release = newest
+                ReadyUpdate.handledByDriver = newest.tagName
                 runOnUiThread {
                     if (generation != updateGeneration || isFinishing || isDestroyed) return@runOnUiThread
                     // This lookup is a check as well: the row and Home name the release that is downloading.
@@ -3453,7 +3469,10 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 }
                 updateApkCheck(apkFile)?.let { throw UpdateRejectedException(it) }
                 apkFile
-            }.onFailure { directory.deleteRecursively() }
+            }.onFailure {
+                directory.deleteRecursively()
+                ReadyUpdate.handledByDriver = null
+            }
             val saved = outcome.getOrNull()?.let { UpdateApkExport.copy(applicationContext, it) }
             runOnUiThread {
                 if (generation != updateGeneration || isFinishing || isDestroyed) {
@@ -3494,13 +3513,18 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // The chosen installer asks for that permission itself.
         val file = updateFile ?: return
         if (!file.isFile) {
-            // Android cleared the cache since the download, so it has to be downloaded again.
-            updateFile = null
-            updateStage = UpdateStage.AVAILABLE
-            render()
+            downloadAgain()
             return
         }
         installApk(file)
+    }
+
+    /** Android cleared the cache, or a power cut damaged the file, so About offers Download again. */
+    private fun downloadAgain() {
+        ReadyUpdate.handledByDriver = null
+        updateFile = null
+        updateStage = UpdateStage.AVAILABLE
+        render()
     }
 
     private fun installApk(file: File) {
@@ -3511,9 +3535,12 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // A check meanwhile leaves the download in place, so it must not swallow the tap on Install.
         val savedUri = updateSavedUri
         updateInstallWorker(Runnable {
-            val publicUri = savedUri?.takeIf { sameContent(it, file) }
+            val damaged = runCatching { ReadyUpdate.matchesChecksum(file) == false }.getOrDefault(true)
+            if (damaged) file.delete()
+            val publicUri = if (damaged) null else savedUri?.takeIf { sameContent(it, file) }
             runOnUiThread {
-                if (updateFile === file && !isFinishing && !isDestroyed) startInstaller(file, publicUri)
+                if (updateFile !== file || isFinishing || isDestroyed) return@runOnUiThread
+                if (damaged) downloadAgain() else startInstaller(file, publicUri)
             }
         })
     }

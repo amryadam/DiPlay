@@ -32,6 +32,24 @@ internal class BackgroundUpdateWorker(
     context: Context,
     parameters: WorkerParameters,
     private val updatesAvailable: Boolean = UpdateClient.UPDATES_AVAILABLE,
+    /** The three steps that need the internet; tests replace them. */
+    private val internet: (ConnectivityManager) -> Network? = InternetNetworkSelector::select,
+    private val lookup: (String, Network) -> UpdateRelease? = { installedVersion, network ->
+        UpdateReleaseLookup.latest(
+            installedVersion = installedVersion,
+            userAgent = "DiPlay/$installedVersion",
+            openConnection = network::openConnection,
+            updatesAvailable = updatesAvailable,
+        )
+    },
+    private val fetch: (UpdateRelease, Network) -> File = { release, network ->
+        ReadyUpdate.fetch(
+            context.applicationContext,
+            release,
+            openConnection = { network.openConnection(it) as HttpURLConnection },
+            updatesAvailable = updatesAvailable,
+        )
+    },
 ) : Worker(context, parameters) {
     // WorkManager's default WorkerFactory instantiates via the 2-argument constructor.
     constructor(context: Context, parameters: WorkerParameters) :
@@ -57,17 +75,12 @@ internal class BackgroundUpdateWorker(
         if (!checkDue && !downloadDue(release)) return Result.success()
         val connectivity = applicationContext.getSystemService(ConnectivityManager::class.java)
             ?: return Result.success()
-        val network = runCatching { InternetNetworkSelector.select(connectivity) }
+        val network = runCatching { internet(connectivity) }
             .onFailure { Log.i(TAG, "network lookup failed", it) }
             .getOrNull() ?: return retryOrGiveUp("no validated network")
         if (checkDue) {
             try {
-                release = UpdateReleaseLookup.latest(
-                    installedVersion = installedVersion,
-                    userAgent = "DiPlay/$installedVersion",
-                    openConnection = network::openConnection,
-                    updatesAvailable = updatesAvailable,
-                )
+                release = lookup(installedVersion, network)
                 if (release == null) UpdateAvailability.clear(applicationContext)
                 else UpdateAvailability.save(applicationContext, release)
                 UpdateAvailability.recordAttempt(applicationContext, now)
@@ -87,19 +100,15 @@ internal class BackgroundUpdateWorker(
     }
 
     private fun downloadDue(release: UpdateRelease?): Boolean = BackgroundUpdatePolicy.downloadDue(
-        enabled = UpdateAvailability.autoDownloadEnabled(applicationContext),
+        enabled = UpdateAvailability.autoDownloadEnabled(applicationContext) &&
+            (release == null || ReadyUpdate.handledByDriver != release.tagName),
         release = release,
-        ready = release?.let { ReadyUpdate.find(applicationContext, it) },
+        ready = release?.let { ReadyUpdate.findIntact(applicationContext, it) },
         rejected = release != null && UpdateAvailability.rejected(applicationContext, release),
     )
 
     private fun download(release: UpdateRelease, network: Network): Result = try {
-        ReadyUpdate.fetch(
-            applicationContext,
-            release,
-            openConnection = { network.openConnection(it) as HttpURLConnection },
-            updatesAvailable = updatesAvailable,
-        )
+        fetch(release, network)
         UpdateAvailability.recordResult(applicationContext, System.currentTimeMillis(), "ready ${release.tagName}")
         Result.success()
     } catch (refused: UpdateRejectedException) {
@@ -109,12 +118,17 @@ internal class BackgroundUpdateWorker(
         Result.success()
     } catch (failure: Exception) {
         Log.i(TAG, "background update download failed", failure)
-        retryOrGiveUp("download failed: ${failure.javaClass.simpleName}")
+        // A file that is wrong twice is wrong on the server; more tries only use up mobile data.
+        if (failure is UpdateDamagedException && runAttemptCount > 0) giveUp("download damaged")
+        else retryOrGiveUp("download failed: ${failure.javaClass.simpleName}")
     }
 
-    private fun retryOrGiveUp(reason: String): Result {
+    private fun retryOrGiveUp(reason: String): Result =
+        if (runAttemptCount < MAX_ATTEMPTS) giveUp(reason).let { Result.retry() } else giveUp(reason)
+
+    private fun giveUp(reason: String): Result {
         UpdateAvailability.recordResult(applicationContext, System.currentTimeMillis(), "$reason (attempt ${runAttemptCount + 1})")
-        return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
+        return Result.success()
     }
 
     private companion object {

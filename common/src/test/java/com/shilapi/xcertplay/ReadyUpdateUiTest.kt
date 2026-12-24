@@ -1,6 +1,9 @@
 package com.shilapi.xcertplay
 
+import android.app.AlertDialog
 import android.app.Application
+import android.content.Intent
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Switch
@@ -21,7 +24,9 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
 /** What the driver sees after the background worker has downloaded and verified an update. */
@@ -87,6 +92,38 @@ class ReadyUpdateUiTest {
             assertTrue(shows(activity, activity.getString(R.string.update_download)))
             assertFalse(shows(activity, activity.getString(R.string.update_install, release.tagName)))
         }
+    }
+
+    @Test fun aDamagedDownloadIsNotInstalledAndIsOfferedForDownloadAgain() {
+        val file = downloaded()
+        File(file.parentFile, "SHA256SUMS.txt").writeText("${"0".repeat(64)}  ${file.name}\n")
+        withHome { activity ->
+            activity.updateInstallWorker = { it.run() }
+            tap(activity, activity.getString(R.string.update_ready_home))
+            tap(activity, activity.getString(R.string.update_install, release.tagName))
+
+            assertTrue(shows(activity, activity.getString(R.string.update_download)))
+            assertFalse(file.exists())
+        }
+    }
+
+    @Test fun theDialogOffersToInstallAFinishedDownloadOnce() {
+        UpdateAvailability.saveOfferDialogEnabled(application, true)
+        downloaded()
+        val controller = Robolectric.buildActivity(DiPlayActivity::class.java,
+            Intent(application, DiPlayActivity::class.java).putExtra("page", "home")).setup()
+        val activity = controller.get()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val offer = ShadowDialog.getShownDialogs().filterIsInstance<AlertDialog>()
+            .single { shadowOf(it).title?.toString() == activity.getString(R.string.update_ready_home) }
+        offer.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(shows(activity, activity.getString(R.string.update_install, release.tagName)))
+        assertEquals("READY", ReflectionHelpers.getField<Any>(activity, "updateStage").toString())
+        assertFalse(UpdateAvailability.shouldPrompt(application, release))
+        controller.pause().stop().destroy()
     }
 
     @Test fun aboutTurnsAutomaticDownloadsOff() = withHome { activity ->
