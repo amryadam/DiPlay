@@ -527,6 +527,17 @@ class CarCallLinkDropTest {
     }
 
     @Test
+    fun aLinkThatIsUpAgainClearsOnlyItsOwnNote() {
+        val journal = FakeJournal()
+        journal.address = "02:00:00:00:00:01"
+        CarCallLinkGuard(journal).seenUp(phone)
+        assertEquals("02:00:00:00:00:01", journal.address)
+        journal.address = phone.lowercase()
+        CarCallLinkGuard(journal).seenUp(phone)
+        assertNull(journal.address)
+    }
+
+    @Test
     fun deadProcessRecoveryGivesBackHeldPriorityAndDroppedLinkOnNextOpen() {
         client.up += phoneDevice
         start()

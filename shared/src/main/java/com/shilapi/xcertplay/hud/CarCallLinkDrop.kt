@@ -239,8 +239,11 @@ internal class CarCallLinkGuard(private val journal: CarCallLinkJournal) {
         }
     }
 
-    /** The dropped link is up again. If the driver disconnects it now, DiPlay must not bring it back. */
-    fun seenUp() = clear()
+    /** The link with [address] is up again. If the driver disconnects it now, DiPlay must not bring it back. */
+    fun seenUp(address: String?) {
+        val noted = runCatching { journal.dropped() }.getOrNull() ?: return
+        if (noted.equals(address, ignoreCase = true)) clear()
+    }
 
     private fun clear() {
         runCatching { journal.write(null) }
@@ -721,7 +724,7 @@ object CarCallLinkDrop {
                                         if (owner != null && taken && !capped && callRuns(it)) takeCall(it)
                                     }
                                 } else if (!taken && state == BluetoothProfile.STATE_CONNECTED) {
-                                    CarCallLinkGuard(journal(context.applicationContext)).seenUp()
+                                    CarCallLinkGuard(journal(context.applicationContext)).seenUp(address)
                                 }
                             } else if (state == BluetoothProfile.STATE_CONNECTED) dropNow() else scheduleDrop()
                         }
