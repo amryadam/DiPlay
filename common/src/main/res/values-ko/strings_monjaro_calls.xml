@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_monjaro_car_call_link_drop">CarPlay 중 차량 Bluetooth 전화 끊기 (실험 기능)</string>
-    <string name="settings_monjaro_car_call_link_drop_description">일부 헤드 유닛에서는 수신 전화가 차량 자체 Bluetooth 전화와 CarPlay에서 동시에 울리며 차량이 통화 오디오를 가져갑니다. 켜면 CarPlay가 실행되는 동안 이 세션의 iPhone과의 차량 Bluetooth 전화 연결을 끊고 CarPlay가 끝날 때 복원합니다. 그 전에 헤드 유닛이 꺼지면 다음에 DiPlay를 열 때 복원합니다. 통화 중에는 연결을 끊지 않습니다. 페어링과 연락처는 유지됩니다. CarPlay 오디오가 차량 Bluetooth로 재생될 때는 작동하지 않습니다. 케이블 연결에서는 DiPlay에서 선택한 iPhone을 사용합니다. 다음 연결부터 적용됩니다.</string>
+    <string name="settings_monjaro_car_phone">CarPlay 중 차량 Bluetooth 전화 (실험 기능)</string>
+    <string name="settings_monjaro_car_phone_connected">항상 연결</string>
+    <string name="settings_monjaro_car_phone_calls_only">전화가 올 때만 연결 끊기</string>
+    <string name="settings_monjaro_car_phone_off">CarPlay 중 연결 끊기</string>
+    <string name="settings_monjaro_car_phone_description">차량의 연락처와 다이얼은 차량 Bluetooth 전화가 필요합니다. 이때 CarPlay 전화가 양쪽에서 울리고 차량이 통화 오디오를 가져갈 수 있습니다. ‘전화가 올 때만 연결 끊기’는 차량 연락처를 계속 쓸 수 있게 합니다. 전화가 오면 DiPlay가 차량 전화 연결을 끊고 통화가 끝나면 다시 연결합니다. 직접 건 통화와 진행 중인 통화는 건드리지 않습니다. 페어링은 유지됩니다. CarPlay 오디오가 차량 Bluetooth로 재생될 때는 작동하지 않습니다.</string>
     <string name="settings_monjaro_call_mode">Monjaro CarPlay 통화 오디오 및 마이크 (실험 기능)</string>
     <string name="settings_monjaro_call_mode_description">Android 기본 통화 경로 대신 Geely Monjaro KX11의 CarPlay 전화 포커스, 통화 재생 경로, 실내 통화 마이크를 사용합니다. 헤드 유닛이 일부를 거부하면 같은 통화 안에서 기본 통화 경로로 돌아가지만, 일부 펌웨어에서는 통화 소리가 들리지 않을 수 있습니다. 이 경우 이 옵션을 끄세요. 다음 통화부터 적용됩니다.</string>
 </resources>

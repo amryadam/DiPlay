@@ -1,11 +1,15 @@
 package com.shilapi.xcertplay
 
+import android.app.AlertDialog
 import android.content.Intent
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.Switch
 import com.shilapi.xcertplay.host.R
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -14,8 +18,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowBuild
 import org.robolectric.util.ReflectionHelpers
 
@@ -53,10 +59,7 @@ class MonjaroCallSettingsVisibilityTest {
             "Sanity check: car_music_link_drop should render in this section",
             labels.contains(screen.getString(R.string.settings_car_music_link_drop)),
         )
-        assertFalse(
-            "settings_monjaro_car_call_link_drop must be hidden on non-Monjaro cars",
-            labels.contains(screen.getString(R.string.settings_monjaro_car_call_link_drop)),
-        )
+        assertTrue("the car's phone setting must be hidden on non-Monjaro cars", carPhoneRows(screen).isEmpty())
         assertFalse(
             "settings_monjaro_call_mode must be hidden on non-Monjaro cars",
             labels.contains(screen.getString(R.string.settings_monjaro_call_mode)),
@@ -69,9 +72,32 @@ class MonjaroCallSettingsVisibilityTest {
         val screen = openAdvancedSettings()
         val labels = switches(screen).mapNotNull { it.contentDescription?.toString() }
 
-        assertTrue(labels.contains(screen.getString(R.string.settings_monjaro_car_call_link_drop)))
+        assertEquals(1, carPhoneRows(screen).size)
         assertTrue(labels.contains(screen.getString(R.string.settings_monjaro_call_mode)))
     }
+
+    @Test
+    fun theCarsPhoneSettingShowsAndSavesEachChoice() {
+        ShadowBuild.setProduct("kx11_high")
+        val screen = openAdvancedSettings()
+        val calls = screen.getString(R.string.settings_monjaro_car_phone_calls_only)
+        assertTrue("the default keeps the car's contacts working", carPhoneRows(screen).single().text.endsWith(calls))
+
+        for ((index, saved) in listOf(0 to (false to true), 2 to (true to false), 1 to (true to true))) {
+            carPhoneRows(screen).single().performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            shadowOf(dialog).clickOnItem(index)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(saved.first, AirPlayPersistence.loadCarCallLinkDrop(screen))
+            assertEquals(saved.second, AirPlayPersistence.loadCarCallLinkCallsOnly(screen))
+        }
+        assertTrue(carPhoneRows(screen).single().text.endsWith(calls))
+    }
+
+    private fun carPhoneRows(screen: DiPlayActivity): List<Button> =
+        descendants(screen.window.decorView).filterIsInstance<Button>()
+            .filter { it.text.startsWith(screen.getString(R.string.settings_monjaro_car_phone)) }.toList()
 
     private fun openAdvancedSettings(): DiPlayActivity {
         val built = Robolectric.buildActivity(

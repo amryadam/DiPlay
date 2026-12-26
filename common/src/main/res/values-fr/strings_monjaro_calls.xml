@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_monjaro_car_call_link_drop">Couper le téléphone Bluetooth de la voiture pendant CarPlay (expérimental)</string>
-    <string name="settings_monjaro_car_call_link_drop_description">Sur certains autoradios, un appel entrant sonne à la fois sur le téléphone Bluetooth de la voiture et sur CarPlay, et la voiture prend le son de l\'appel. Avec cette option, DiPlay coupe la liaison téléphonique Bluetooth avec l\'iPhone de cette session pendant CarPlay et la rétablit à la fin de CarPlay, ou à la prochaine ouverture de DiPlay si l\'autoradio s\'éteint avant. Ne coupe jamais la liaison pendant un appel en cours. L\'appairage et les contacts restent. Ne fait rien si l\'audio CarPlay passe par le Bluetooth de la voiture. Par câble, utilise l\'iPhone choisi dans DiPlay. S\'applique à la prochaine connexion.</string>
+    <string name="settings_monjaro_car_phone">Téléphone Bluetooth de la voiture pendant CarPlay (expérimental)</string>
+    <string name="settings_monjaro_car_phone_connected">Toujours connecté</string>
+    <string name="settings_monjaro_car_phone_calls_only">Déconnecter seulement pour les appels entrants</string>
+    <string name="settings_monjaro_car_phone_off">Déconnecter pendant CarPlay</string>
+    <string name="settings_monjaro_car_phone_description">Les contacts et le clavier de la voiture ont besoin de son téléphone Bluetooth. Un appel CarPlay peut alors sonner aux deux endroits et la voiture peut en prendre le son. « Déconnecter seulement pour les appels entrants » garde les contacts de la voiture : DiPlay déconnecte le téléphone de la voiture quand un appel arrive, puis le reconnecte après l\'appel. DiPlay ne touche ni aux appels que vous passez ni aux appels en cours. L\'appairage reste. Ne fait rien si l\'audio CarPlay passe par le Bluetooth de la voiture.</string>
     <string name="settings_monjaro_call_mode">Audio et micro d\'appel CarPlay Monjaro (expérimental)</string>
     <string name="settings_monjaro_call_mode_description">Utilise le focus téléphonique CarPlay, la voie de lecture d\'appel et le microphone d\'habitacle du Geely Monjaro KX11 à la place du chemin d\'appel standard d\'Android. Si l\'autoradio en refuse une partie, DiPlay revient au chemin d\'appel standard pendant le même appel, mais les appels peuvent rester sans son sur certains micrologiciels ; désactivez cette option dans ce cas. S\'applique au prochain appel.</string>
 </resources>

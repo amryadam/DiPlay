@@ -481,7 +481,8 @@ class CarPlayController(
             CarCallLinkDrop.start(appContext, this@CarPlayController,
                 enabled = carCallLinkDropEnabled(btPrefs),
                 carBluetoothAudio = airPlayConfig.disableAudioOutput, address = sessionIphone,
-                stillActive = { !closed && activeSession === session && !session.isClosed }) { debugLog(it) }
+                stillActive = { !closed && activeSession === session && !session.isClosed },
+                callsOnly = carCallLinkCallsOnly(btPrefs)) { debugLog(it) }
             if (replacement) restoreDashboardContent(session)
             debugLog(
                 "AirPlay session active controller=${session.controllerId ?: "unknown"} " +
@@ -3890,5 +3891,9 @@ class CarPlayController(
             prefs: android.content.SharedPreferences,
             monjaro: Boolean = MonjaroHeadUnit.detected,
         ): Boolean = monjaro && prefs.getBoolean("car_call_link_drop", true)
+
+        /** The link stays up between calls, so that the car's own contacts work during CarPlay. */
+        internal fun carCallLinkCallsOnly(prefs: android.content.SharedPreferences): Boolean =
+            prefs.getBoolean("car_call_link_calls_only", true)
     }
 }
