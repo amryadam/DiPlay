@@ -2,9 +2,9 @@
 <resources>
     <string name="settings_monjaro_car_phone">Teléfono Bluetooth del coche durante CarPlay (experimental)</string>
     <string name="settings_monjaro_car_phone_connected">Siempre conectado</string>
-    <string name="settings_monjaro_car_phone_calls_only">Desconectar solo en las llamadas</string>
+    <string name="settings_monjaro_car_phone_calls_only">Desconectar solo en llamadas entrantes</string>
     <string name="settings_monjaro_car_phone_off">Desconectar durante CarPlay</string>
-    <string name="settings_monjaro_car_phone_description">Los contactos y el marcador del coche necesitan su teléfono Bluetooth. Una llamada de CarPlay puede sonar entonces en ambos sitios y el coche puede quedarse con el audio. «Desconectar solo en las llamadas» mantiene los contactos del coche: DiPlay desconecta el teléfono del coche cuando entra una llamada o se inicia en CarPlay, y lo vuelve a conectar al terminar. Una llamada iniciada en el teléfono del coche se queda allí. DiPlay nunca mueve una llamada en curso. El emparejamiento se mantiene. No hace nada si el audio de CarPlay se reproduce por el Bluetooth del coche.</string>
+    <string name="settings_monjaro_car_phone_description">Los contactos y el marcador del coche necesitan su teléfono Bluetooth. Una llamada de CarPlay puede sonar entonces en ambos sitios y el coche puede quedarse con el audio. «Desconectar solo en llamadas entrantes» mantiene los contactos del coche: DiPlay desconecta el teléfono del coche cuando entra una llamada y lo vuelve a conectar al terminar. DiPlay no toca las llamadas que haces tú ni las que ya están en curso. El emparejamiento se mantiene. No hace nada si el audio de CarPlay se reproduce por el Bluetooth del coche.</string>
     <string name="settings_monjaro_call_mode">Audio y micrófono de llamadas CarPlay en Monjaro (experimental)</string>
     <string name="settings_monjaro_call_mode_description">Usa el foco telefónico de CarPlay, la ruta de reproducción de llamadas y el micrófono de cabina del Geely Monjaro KX11 en lugar de la ruta estándar de llamadas de Android. Si la unidad rechaza alguna parte, DiPlay vuelve a la ruta estándar en la misma llamada, pero las llamadas pueden quedarse sin sonido en algunos firmwares; desactívalo si ocurre. Se aplica a la próxima llamada.</string>
 </resources>

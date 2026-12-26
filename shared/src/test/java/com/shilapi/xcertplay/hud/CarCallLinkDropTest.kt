@@ -156,7 +156,7 @@ class CarCallLinkDropTest {
         idle()
     }
 
-    /** A call as the car's Bluetooth reports it; [id] is -1 for one started on the car's own phone. */
+    /** A call as the car's Bluetooth reports it. */
     private fun carCall(state: Int, id: Int = 1, outgoing: Boolean = false): Any =
         Class.forName("android.bluetooth.BluetoothHeadsetClientCall").getConstructor(
             BluetoothDevice::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java,
@@ -234,20 +234,13 @@ class CarCallLinkDropTest {
     }
 
     @Test
-    fun callsOnlyLeavesACallFromTheCarsOwnPhoneAlone() {
+    fun callsOnlyLeavesOutgoingCallsAlone() {
         client.up += phoneDevice
         start(callsOnly = true)
-        report(carCall(DIALING, id = -1, outgoing = true))
-        // The iPhone gives the call its own number later.
-        report(carCall(ALERTING, id = 1, outgoing = true))
-        report(carCall(ACTIVE, id = 1, outgoing = true))
+        for (state in listOf(DIALING, ALERTING, ACTIVE, TERMINATED)) report(carCall(state, outgoing = true))
         report()
         idle(60_000)
         assertTrue(client.calls.isEmpty())
-
-        // That was that call: one from CarPlay afterwards is CarPlay's.
-        report(carCall(DIALING, id = 1, outgoing = true))
-        assertEquals(taken, client.calls)
     }
 
     @Test
@@ -283,8 +276,8 @@ class CarCallLinkDropTest {
         assertEquals(100, client.priorities[phone])
     }
 
-    @Test
-    fun callsOnlyConnectsAgainWhenTheLinkDoesNotComeBack() {
+    /** Takes one call and ends it; the car accepts the reconnect, but the iPhone does not answer. */
+    private fun callWhoseLinkStaysAway() {
         client.up += phoneDevice
         start(callsOnly = true)
         report(carCall(INCOMING))
@@ -293,12 +286,40 @@ class CarCallLinkDropTest {
         idle(2_000)
         carPlayCall(0)
         idle(2_100)
-        // Accepted by the car, but the iPhone did not answer.
+        assertEquals(taken + givenBack, client.calls)
         client.up.clear()
-        idle(8_100)
-        assertEquals(taken + givenBack + "connect", client.calls)
+    }
+
+    @Test
+    fun callsOnlyConnectsAgainWhenTheLinkDoesNotComeBack() {
+        callWhoseLinkStaysAway()
         idle(60_000)
         assertEquals(taken + givenBack + "connect", client.calls)
+        assertEquals(listOf(phoneDevice), client.up)
+    }
+
+    @Test
+    fun callsOnlyStillConnectsAfterTheSessionWhenTheLinkDidNotComeBackBefore() {
+        callWhoseLinkStaysAway()
+        stop()
+        idle(20_100)
+        assertEquals(taken + givenBack + "connect", client.calls)
+    }
+
+    @Test
+    fun callsOnlyKeepsALinkThatCameBackBeforeTheNextSession() {
+        callWhoseLinkStaysAway()
+        // The process ends before DiPlay saw the link again; the car connects it by itself.
+        resetDropState()
+        offerProfile()
+        client.calls.clear()
+        start(callsOnly = true)
+        if (client.up.isEmpty()) client.up += phoneDevice
+        link(BluetoothProfile.STATE_CONNECTED)
+        idle(120_000)
+        assertFalse(client.calls.contains("disconnect"))
+        assertEquals(listOf(phoneDevice), client.up)
+        assertEquals(100, client.priorities[phone])
     }
 
     @Test
@@ -307,6 +328,7 @@ class CarCallLinkDropTest {
         start()
         assertEquals(taken, client.calls)
         start(callsOnly = true)
+        idle(50_000)
         assertEquals(taken + givenBack, client.calls)
     }
 
@@ -317,9 +339,13 @@ class CarCallLinkDropTest {
         report(carCall(INCOMING))
         client.currentCalls.clear()
         carPlayCall(4)
+        // The session's end forgets the call, and the iPhone reports it again some time after the restart.
         stop()
+        BydCarPlayCall.end()
         start(owner = Any(), callsOnly = true)
-        idle(30_000)
+        idle(10_000)
+        carPlayCall(4)
+        idle(120_000)
         assertEquals(taken, client.calls)
         carPlayCall(0)
         idle(2_100)
@@ -495,8 +521,6 @@ class CarCallLinkDropTest {
         val members = CarCallLinkDrop.HIDDEN_API_EXEMPTIONS.toList()
         assertTrue(members.all { it.startsWith("Landroid/bluetooth/BluetoothHeadsetClient") && it.contains(";->") && it.contains("(") })
         assertTrue(members.any { "BluetoothHeadsetClientCall;->getState(" in it })
-        assertTrue(members.any { "BluetoothHeadsetClientCall;->getId(" in it })
-        assertTrue(members.any { "BluetoothHeadsetClientCall;->isOutgoing(" in it })
         assertTrue(members.any { "->connect(" in it })
         assertTrue(members.any { "->disconnect(" in it })
         assertTrue(members.any { "->getPriority(" in it })
@@ -614,5 +638,6 @@ class CarCallLinkDropTest {
         const val ALERTING = 3
         const val INCOMING = 4
         const val WAITING = 5
+        const val TERMINATED = 7
     }
 }

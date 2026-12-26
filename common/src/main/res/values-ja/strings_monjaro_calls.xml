@@ -2,9 +2,9 @@
 <resources>
     <string name="settings_monjaro_car_phone">CarPlay中の車のBluetooth電話（実験的機能）</string>
     <string name="settings_monjaro_car_phone_connected">常に接続</string>
-    <string name="settings_monjaro_car_phone_calls_only">通話のときだけ切断</string>
+    <string name="settings_monjaro_car_phone_calls_only">着信のときだけ切断</string>
     <string name="settings_monjaro_car_phone_off">CarPlay中は切断</string>
-    <string name="settings_monjaro_car_phone_description">車の連絡先と発信画面には車のBluetooth電話の接続が必要です。接続中はCarPlayの着信が両方で鳴り、車が通話音声を取ることがあります。「通話のときだけ切断」では車の連絡先を使えます。着信時やCarPlayからの発信時にDiPlayが車の電話を切断し、通話後に再接続します。車の電話からかけた通話はそのまま車で続きます。進行中の通話を移すことはありません。ペアリングは残ります。CarPlay音声を車のBluetoothで再生している場合は動作しません。</string>
+    <string name="settings_monjaro_car_phone_description">車の連絡先と発信画面には車のBluetooth電話の接続が必要です。接続中はCarPlayの着信が両方で鳴り、車が通話音声を取ることがあります。「着信のときだけ切断」では車の連絡先を使えます。着信時にDiPlayが車の電話を切断し、通話後に再接続します。自分からかけた通話と進行中の通話には何もしません。ペアリングは残ります。CarPlay音声を車のBluetoothで再生している場合は動作しません。</string>
     <string name="settings_monjaro_call_mode">Monjaro CarPlayの通話音声とマイク（実験的機能）</string>
     <string name="settings_monjaro_call_mode_description">Android標準の通話経路の代わりに、Geely Monjaro KX11のCarPlay通話フォーカス、通話再生経路、車内通話マイクを使います。ヘッドユニットが一部を拒否した場合、同じ通話のまま標準経路へ戻りますが、一部のファームウェアでは通話が無音になることがあります。その場合はオフにしてください。次の通話から適用されます。</string>
 </resources>

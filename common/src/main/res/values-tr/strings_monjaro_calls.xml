@@ -2,9 +2,9 @@
 <resources>
     <string name="settings_monjaro_car_phone">CarPlay sırasında aracın Bluetooth telefonu (deneysel)</string>
     <string name="settings_monjaro_car_phone_connected">Her zaman bağlı</string>
-    <string name="settings_monjaro_car_phone_calls_only">Yalnızca aramalarda bağlantıyı kes</string>
+    <string name="settings_monjaro_car_phone_calls_only">Yalnızca gelen aramalarda bağlantıyı kes</string>
     <string name="settings_monjaro_car_phone_off">CarPlay sırasında bağlantıyı kes</string>
-    <string name="settings_monjaro_car_phone_description">Aracın kişileri ve tuş takımı, aracın Bluetooth telefonuna ihtiyaç duyar. Bu durumda bir CarPlay araması iki yerde de çalabilir ve araç arama sesini alabilir. “Yalnızca aramalarda bağlantıyı kes” aracın kişilerini çalışır tutar: Arama geldiğinde veya CarPlay\'den başlatıldığında DiPlay aracın telefonunu ayırır ve aramadan sonra yeniden bağlar. Aracın telefonundan başlattığınız arama orada kalır. DiPlay devam eden bir aramayı asla taşımaz. Eşleştirme kalır. CarPlay sesi aracın Bluetooth\'u üzerinden çalarken hiçbir şey yapmaz.</string>
+    <string name="settings_monjaro_car_phone_description">Aracın kişileri ve tuş takımı, aracın Bluetooth telefonuna ihtiyaç duyar. Bu durumda bir CarPlay araması iki yerde de çalabilir ve araç arama sesini alabilir. “Yalnızca gelen aramalarda bağlantıyı kes” aracın kişilerini çalışır tutar: Arama geldiğinde DiPlay aracın telefonunu ayırır ve aramadan sonra yeniden bağlar. DiPlay sizin yaptığınız aramalara ve devam eden aramalara dokunmaz. Eşleştirme kalır. CarPlay sesi aracın Bluetooth\'u üzerinden çalarken hiçbir şey yapmaz.</string>
     <string name="settings_monjaro_call_mode">Monjaro CarPlay arama sesi ve mikrofonu (deneysel)</string>
     <string name="settings_monjaro_call_mode_description">Android\'in standart arama yolu yerine Geely Monjaro KX11\'in CarPlay telefon odağını, arama çalma yolunu ve kabin arama mikrofonunu kullanır. Ana ünite herhangi bir bölümünü reddederse DiPlay aynı arama içinde standart arama yoluna geri döner, ancak bazı yazılımlarda aramalarda hiç ses olmayabilir; böyle olursa bu ayarı kapatın. Bir sonraki aramada geçerli olur.</string>
 </resources>

@@ -2,9 +2,9 @@
 <resources>
     <string name="settings_monjaro_car_phone">Car\'s Bluetooth phone during CarPlay (experimental)</string>
     <string name="settings_monjaro_car_phone_connected">Always connected</string>
-    <string name="settings_monjaro_car_phone_calls_only">Disconnect only for calls</string>
+    <string name="settings_monjaro_car_phone_calls_only">Disconnect only for incoming calls</string>
     <string name="settings_monjaro_car_phone_off">Disconnect during CarPlay</string>
-    <string name="settings_monjaro_car_phone_description">The car\'s own contacts and dialler need its Bluetooth phone. A CarPlay call can then ring in both places, and the car may take its sound. \"Disconnect only for calls\" keeps the car\'s contacts working: DiPlay disconnects the car\'s phone when a call starts in CarPlay or comes in, and connects it again after the call. A call you start on the car\'s own phone stays there. DiPlay never moves a call that is already running. The pairing stays. Does nothing when CarPlay audio plays over the car\'s Bluetooth.</string>
+    <string name="settings_monjaro_car_phone_description">The car\'s own contacts and dialler need its Bluetooth phone. A CarPlay call can then ring in both places, and the car may take its sound. \"Disconnect only for incoming calls\" keeps the car\'s contacts working: DiPlay disconnects the car\'s phone when a call comes in, and connects it again after the call. DiPlay leaves calls you make and calls already running alone. The pairing stays. Does nothing when CarPlay audio plays over the car\'s Bluetooth.</string>
     <string name="settings_monjaro_call_mode">Monjaro CarPlay call audio and microphone (experimental)</string>
     <string name="settings_monjaro_call_mode_description">Uses the Geely Monjaro KX11\'s CarPlay phone focus, call playback route and cabin call microphone instead of Android\'s standard call path. If the head unit refuses any part of it, DiPlay falls back to the standard call path within the same call, but calls may still have no sound on some firmware—turn this off if that happens. Applies to the next call.</string>
 </resources>
