@@ -70,10 +70,10 @@ internal class CarCallLinkGuard(private val journal: CarCallLinkJournal) {
     /**
      * Keeps the car from connecting this session's HFP link again while CarPlay runs by setting
      * priority to [PRIORITY_OFF] when it is plain [PRIORITY_ON]. Never touches the link during a
-     * running call.
+     * running call, unless [duringCall] says that this call is CarPlay's.
      */
-    fun hold(link: CarCallLink, address: String): String? {
-        if (link.callActive(address)) {
+    fun hold(link: CarCallLink, address: String, duringCall: Boolean = false): String? {
+        if (!duringCall && link.callActive(address)) {
             deferredByCall = true
             return "car Bluetooth calls not held off: a call is active"
         }
@@ -167,8 +167,8 @@ internal class CarCallLinkGuard(private val journal: CarCallLinkJournal) {
     fun pending(): Boolean = runCatching { journal.dropped() != null || journal.held() != null }.getOrDefault(false)
 
     /** Drops this session's call link if it is up and no call is active, returning the report line. */
-    fun drop(link: CarCallLink, address: String): String {
-        if (link.callActive(address)) {
+    fun drop(link: CarCallLink, address: String, duringCall: Boolean = false): String {
+        if (!duringCall && link.callActive(address)) {
             deferredByCall = true
             return "car Bluetooth calls drop skipped: a call is active"
         }
@@ -267,12 +267,54 @@ internal class CarCallLinkGuard(private val journal: CarCallLinkJournal) {
     }
 }
 
+/** A call as the car's Bluetooth phone (HFP client) reports it. */
+internal data class CarCall(val id: Int, val state: Int, val outgoing: Boolean)
+
+/**
+ * Decides which calls CarPlay takes from the car's Bluetooth phone while that phone stays connected.
+ *
+ * CarPlay takes a call that rings, and one that is being dialled on the iPhone or in CarPlay. A call
+ * the driver dials on the car's own phone stays there, and so does every call that is already running.
+ */
+internal class CarCallTaker {
+    private var startedInCar = false
+
+    /** [changed] is the call the car just announced; [current] are its calls now, or null when unreadable. */
+    fun takes(changed: CarCall?, current: List<CarCall>?): Boolean {
+        if (current == null) return false
+        val live = current.filter { it.state != TERMINATED }
+        if (live.isEmpty()) {
+            startedInCar = false
+            return false
+        }
+        if ((live + listOfNotNull(changed)).any { it.outgoing && it.id == STARTED_IN_CAR && it.state != TERMINATED }) {
+            startedInCar = true
+        }
+        return !startedInCar && live.all { it.state == INCOMING || it.state == DIALING || it.state == ALERTING }
+    }
+
+    private companion object {
+        // BluetoothHeadsetClientCall.CALL_STATE_*, hidden from the public SDK.
+        const val DIALING = 2
+        const val ALERTING = 3
+        const val INCOMING = 4
+        const val TERMINATED = 7
+        /** HeadsetClientStateMachine.HF_ORIGINATED_CALL_ID. */
+        const val STARTED_IN_CAR = -1
+    }
+}
+
 /**
  * Optional: while a CarPlay session runs, drop the car's own Bluetooth hands-free link (HFP client)
  * to this session's iPhone so calls do not ring in both places, and give it back afterwards.
  *
  * Ported from pull request #1443 by ghanta1996, with the full crash/exit/swipe give-back guarantees
  * of [CarMusicLinkDrop] and an active-call guard so a running call is never dropped.
+ *
+ * With `callsOnly` the link stays up, so the car's own contacts and dialler work during CarPlay. DiPlay
+ * then drops it only for a call that [CarCallTaker] gives to CarPlay, and gives it back after that call.
+ * Dropping the link does not hang up: the KX11's Bluetooth closes its own call window and sends the
+ * iPhone nothing.
  */
 object CarCallLinkDrop {
     private const val TAG = "DiPlay-CarCallLink"
@@ -293,7 +335,14 @@ object CarCallLinkDrop {
     private const val DEBOUNCE_MILLIS = 500L
     /** Re-check interval while a drop is postponed by an active call or non-normal audio mode. */
     private const val CALL_POLL_MILLIS = 2_000L
-    /** Exact hidden members of BluetoothHeadsetClient used by this drop on Android 9 and 10. */
+    private const val EXTRA_CALL = "android.bluetooth.headsetclient.extra.CALL"
+    /** Longer than an iPhone rings, for a call that CarPlay never reported. */
+    private const val UNSEEN_CALL_MILLIS = 45_000L
+    private const val RECONNECT_CHECK_MILLIS = 8_000L
+    private const val MAX_RECONNECTS = 2
+    /** Tries to give the link back after a call; later ones wait for the session's end. */
+    private const val MAX_GIVE_BACKS = 5
+    /** Exact hidden members of the Bluetooth phone classes used by this drop on Android 9 and 10. */
     internal val HIDDEN_API_EXEMPTIONS = arrayOf(
         "Landroid/bluetooth/BluetoothHeadsetClient;->connect(Landroid/bluetooth/BluetoothDevice;)Z",
         "Landroid/bluetooth/BluetoothHeadsetClient;->disconnect(Landroid/bluetooth/BluetoothDevice;)Z",
@@ -301,6 +350,9 @@ object CarCallLinkDrop {
         "Landroid/bluetooth/BluetoothHeadsetClient;->setPriority(Landroid/bluetooth/BluetoothDevice;I)Z",
         "Landroid/bluetooth/BluetoothHeadsetClient;->getCurrentCalls(Landroid/bluetooth/BluetoothDevice;)Ljava/util/List;",
         "Landroid/bluetooth/BluetoothHeadsetClient;->getAudioState(Landroid/bluetooth/BluetoothDevice;)I",
+        "Landroid/bluetooth/BluetoothHeadsetClientCall;->getId()I",
+        "Landroid/bluetooth/BluetoothHeadsetClientCall;->getState()I",
+        "Landroid/bluetooth/BluetoothHeadsetClientCall;->isOutgoing()Z",
     )
     private const val RESTORE_DELAY_MILLIS = 20_000L
     private const val PROXY_TIMEOUT_MILLIS = 5_000L
@@ -327,6 +379,14 @@ object CarCallLinkDrop {
     private var capped = false
     private var lastPromptDrop = -DEBOUNCE_MILLIS
     private val dropTimes = ArrayDeque<Long>()
+    private var callsOnly = false
+    private var taker = CarCallTaker()
+    /** CarPlay has a call for which the link was dropped. */
+    private var taken = false
+    private var takenSeen = false
+    private var takenAt = 0L
+    private var giveBacks = 0
+    private var reconnects = 0
     internal var callPollRuns = 0
         private set
     private val drop = Runnable { withProxy { dropWith(it) } }
@@ -337,12 +397,15 @@ object CarCallLinkDrop {
         if (!deferredByCall || unavailable || capped) return@Runnable
         withProxy { if (owner === currentOwner) dropWith(it) }
     }
+    private val takenPoll = Runnable { checkTakenCall() }
+    private val reconnectCheck = Runnable { checkReconnected() }
     private val restoreLater = Runnable { restore(restoreLog) }
     private val proxyTimeout = Runnable { if (proxy == null && waiting.isNotEmpty()) flush(null) }
 
     /**
      * Drops the HFP client link for [owner]'s session if [enabled]. Never drops during an active
-     * call; if a call is active when CarPlay starts, retries after the call ends.
+     * call; if a call is active when CarPlay starts, retries after the call ends. With [callsOnly]
+     * the link stays up between calls.
      */
     fun start(
         context: Context,
@@ -351,6 +414,7 @@ object CarCallLinkDrop {
         carBluetoothAudio: Boolean,
         address: String?,
         stillActive: () -> Boolean,
+        callsOnly: Boolean = false,
         log: (String) -> Unit,
     ) {
         val appContext = context.applicationContext
@@ -369,24 +433,118 @@ object CarCallLinkDrop {
             }
             main.removeCallbacks(restoreLater)
             restorePending = false
-            if (this.owner === owner && this.address.equals(address, ignoreCase = true)) {
+            if (this.owner === owner && this.address.equals(address, ignoreCase = true) && this.callsOnly == callsOnly) {
                 if (capped) {
                     resetCap()
                     register(appContext)
                 }
-                scheduleDrop()
+                if (!callsOnly) scheduleDrop()
                 return@post
             }
             unregister()
             resetCap()
             deferredByCall = false
+            forgetTakenCall()
+            this.callsOnly = callsOnly
             this.owner = owner
             this.address = address
             this.log = log
             PhoneWakeHold.sessionStarted(appContext)
             register(appContext)
-            withProxy { if (this.owner === owner) dropWith(it) }
+            if (callsOnly) startCallsOnly(appContext, owner) else withProxy { if (this.owner === owner) dropWith(it) }
         }
+    }
+
+    private fun startCallsOnly(appContext: Context, session: Any) {
+        log("car Bluetooth calls stay connected; DiPlay drops them only for a CarPlay call")
+        // Left off by an earlier session or by the setting that drops the link all the time.
+        if (CarCallLinkGuard(journal(appContext)).pending()) {
+            taken = true
+            takenSeen = true
+            checkTakenCall()
+        }
+        withProxy { if (owner === session) onCarCalls(null, it) }
+    }
+
+    private fun onCarCalls(changed: Any?, open: BluetoothProfile?) {
+        val appContext = app ?: return
+        val phone = address ?: return
+        if (owner == null || !callsOnly || taken || unavailable || capped) return
+        val link = ProxyLink(appContext, open)
+        if (taker.takes(changed?.let(link::read), link.calls(phone))) takeCall(open)
+    }
+
+    /** Drops the link in the middle of a call that is CarPlay's, so that it rings and speaks only there. */
+    private fun takeCall(open: BluetoothProfile?) {
+        val appContext = app ?: return
+        val phone = address ?: return
+        val link = ProxyLink(appContext, open)
+        val guard = CarCallLinkGuard(journal(appContext))
+        val lines = listOfNotNull(guard.hold(link, phone, duringCall = true), guard.drop(link, phone, duringCall = true))
+        if (link.missingDisconnect) unavailable = true
+        log("CarPlay call: " + lines.joinToString("; "))
+        if (!taken) {
+            takenSeen = false
+            takenAt = SystemClock.elapsedRealtime()
+        }
+        // Also after a refused drop: the hold has to be given back.
+        taken = guard.pending()
+        giveBacks = 0
+        main.removeCallbacks(reconnectCheck)
+        main.removeCallbacks(takenPoll)
+        if (taken) main.postDelayed(takenPoll, CALL_POLL_MILLIS)
+        if (guard.dropped) countDrop()
+    }
+
+    private fun checkTakenCall() {
+        val session = owner ?: return
+        if (!taken) return
+        withProxy { open ->
+            val appContext = app
+            val phone = address
+            if (owner !== session || !taken || appContext == null || phone == null) return@withProxy
+            main.removeCallbacks(takenPoll)
+            val link = ProxyLink(appContext, open)
+            if (link.carPlayCallActive()) takenSeen = true
+            val waiting = !takenSeen && SystemClock.elapsedRealtime() - takenAt < UNSEEN_CALL_MILLIS
+            if (waiting || link.callActive(phone)) {
+                main.postDelayed(takenPoll, CALL_POLL_MILLIS)
+                return@withProxy
+            }
+            val guard = CarCallLinkGuard(journal(appContext))
+            guard.restore(link)?.let(log)
+            if (guard.pending() && ++giveBacks < MAX_GIVE_BACKS) {
+                main.postDelayed(takenPoll, CALL_POLL_MILLIS)
+                return@withProxy
+            }
+            forgetTakenCall()
+            main.postDelayed(reconnectCheck, RECONNECT_CHECK_MILLIS)
+        }
+    }
+
+    /** connect() only asks for the link. Without it the car's contacts stay unavailable, so ask again. */
+    private fun checkReconnected() {
+        val session = owner ?: return
+        withProxy { open ->
+            val appContext = app
+            val phone = address
+            if (owner !== session || taken || appContext == null || phone == null) return@withProxy
+            val link = ProxyLink(appContext, open)
+            val up = link.connected() ?: return@withProxy
+            if (up.any { it.equals(phone, ignoreCase = true) }) return@withProxy
+            log("car Bluetooth calls did not come back after the call; connecting again: ${link.connect(phone)}")
+            if (++reconnects < MAX_RECONNECTS) main.postDelayed(reconnectCheck, RECONNECT_CHECK_MILLIS)
+        }
+    }
+
+    private fun forgetTakenCall() {
+        main.removeCallbacks(takenPoll)
+        main.removeCallbacks(reconnectCheck)
+        taken = false
+        takenSeen = false
+        giveBacks = 0
+        reconnects = 0
+        taker = CarCallTaker()
     }
 
     /** Ends [owner]'s drop and later gives back priority and reconnects the link if DiPlay dropped it. */
@@ -449,6 +607,8 @@ object CarCallLinkDrop {
         address = null
         this.log = {}
         deferredByCall = false
+        forgetTakenCall()
+        callsOnly = false
         unregister()
         resetCap()
         main.removeCallbacks(restoreLater)
@@ -571,11 +731,22 @@ object CarCallLinkDrop {
                     ACTION_STATE -> {
                         val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
                         if (owner != null && CarCallLinkGuard.linkUp(state, device?.address, address)) {
-                            if (state == BluetoothProfile.STATE_CONNECTED) dropNow() else scheduleDrop()
+                            if (callsOnly) {
+                                // The iPhone may connect again by itself and move the call to the car.
+                                if (taken && state == BluetoothProfile.STATE_CONNECTED) {
+                                    withProxy { if (owner != null && taken && !capped) takeCall(it) }
+                                }
+                            } else if (state == BluetoothProfile.STATE_CONNECTED) dropNow() else scheduleDrop()
                         }
                     }
                     ACTION_CALL_CHANGED, ACTION_AUDIO_STATE_CHANGED -> {
-                        if (owner != null && deferredByCall &&
+                        if (callsOnly) {
+                            if (intent.action == ACTION_CALL_CHANGED) {
+                                @Suppress("DEPRECATION")
+                                val call = runCatching { intent.getParcelableExtra<android.os.Parcelable>(EXTRA_CALL) }.getOrNull()
+                                withProxy { onCarCalls(call, it) }
+                            }
+                        } else if (owner != null && deferredByCall &&
                             (device == null || device.address.equals(address, ignoreCase = true))) {
                             scheduleDrop()
                         }
@@ -596,6 +767,7 @@ object CarCallLinkDrop {
             }
         }.isSuccess
         if (registered) receiver = stateReceiver
+        else if (callsOnly) log("car Bluetooth calls: can't watch for calls; they may ring in the car too")
         else log("car Bluetooth calls: can't watch the link; it is dropped once per session start only")
     }
 
@@ -616,6 +788,8 @@ object CarCallLinkDrop {
         main.removeCallbacks(proxyTimeout)
         receiver?.let { registered -> runCatching { app?.unregisterReceiver(registered) } }
         receiver = null
+        forgetTakenCall()
+        callsOnly = false
         owner = null
         address = null
         log = {}
@@ -758,8 +932,29 @@ object CarCallLinkDrop {
             adapter?.takeIf { it.isEnabled }?.bondedDevices?.any { it.address.equals(address, ignoreCase = true) }
         }.getOrNull()
 
+        fun carPlayCallActive(): Boolean =
+            BydNavigationOutputs.carPlayCall() != null || PhoneAudioRoute.ownCarPlayCallActive()
+
+        /** The car's calls with this device, or null when one of them can't be read. */
+        fun calls(address: String): List<CarCall>? {
+            val open = proxy ?: return null
+            val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return null
+            val calls = runCatching {
+                clientMethod(open, "getCurrentCalls", BluetoothDevice::class.java).invoke(open, device) as? Collection<*>
+            }.getOrNull() ?: return null
+            return calls.map { read(it ?: return null) ?: return null }
+        }
+
+        fun read(call: Any): CarCall? = runCatching {
+            CarCall(
+                id = clientMethod(call, "getId").invoke(call) as Int,
+                state = clientMethod(call, "getState").invoke(call) as Int,
+                outgoing = clientMethod(call, "isOutgoing").invoke(call) as Boolean,
+            )
+        }.onFailure { Log.w(TAG, "car Bluetooth calls: a call can't be read", it) }.getOrNull()
+
         override fun callActive(address: String): Boolean {
-            if (BydNavigationOutputs.carPlayCall() != null || PhoneAudioRoute.ownCarPlayCallActive()) return true
+            if (carPlayCallActive()) return true
             val audioMode = runCatching {
                 (appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.mode
             }.getOrNull()
@@ -791,7 +986,7 @@ object CarCallLinkDrop {
             }
         }
 
-        private fun clientMethod(open: BluetoothProfile, name: String, vararg types: Class<*>): Method = try {
+        private fun clientMethod(open: Any, name: String, vararg types: Class<*>): Method = try {
             open.javaClass.getMethod(name, *types)
         } catch (missing: NoSuchMethodException) {
             if (!HiddenApiExemptions.add(HIDDEN_API_EXEMPTIONS)) throw missing

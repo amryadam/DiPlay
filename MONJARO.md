@@ -39,6 +39,7 @@ Add a row here with every new change.
 |---|---|---|
 | KX11 support | Android 9 ECARX unit needs its own defaults, displays and wheel keys | `Monjaro*.kt`, `CarPlayHostActivity.kt` |
 | Start with the car | The firmware never sends the normal boot broadcast to apps | Ported from upstream pull request [#1443](https://github.com/shihabal3amri/DiPlay/pull/1443) |
+| Car's phone during CarPlay | The car's own contacts need its Bluetooth phone, which makes CarPlay calls ring twice | `CarCallLinkDrop.kt` |
 | Call and voice fixes | Calls rang twice, and voice broke up after a Wi-Fi gap | `AndroidMediaSink.kt`, `MicrophoneUplink.kt` |
 | Wi-Fi beside the hotspot | The car must stay able to join the iPhone's hotspot during CarPlay | `CarPlayHostActivity.kt` |
 | Map and turns on the driver screen | Shows CarPlay's map and turn arrows through Mspeed | `MonjaroClusterMap*.kt`, `MonjaroTurnBroadcasts.kt` |
