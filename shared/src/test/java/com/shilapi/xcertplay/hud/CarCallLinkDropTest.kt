@@ -307,6 +307,51 @@ class CarCallLinkDropTest {
     }
 
     @Test
+    fun callsOnlyDoesNotReconnectInTheMiddleOfTheNextCall() {
+        callWhoseLinkStaysAway()
+        carPlayCall(4)
+        idle(300_000)
+        assertEquals(taken + givenBack, client.calls)
+        carPlayCall(0)
+        idle(8_100)
+        assertEquals(taken + givenBack + "connect", client.calls)
+    }
+
+    @Test
+    fun callsOnlyDoesNotReconnectDuringACallWhenOnlyTheDropWasNoted() {
+        // The car refuses a hold on this setting, so only the drop is noted.
+        client.priorities[phone] = 1000
+        client.up += phoneDevice
+        start(callsOnly = true)
+        report(carCall(INCOMING))
+        client.currentCalls.clear()
+        assertEquals(listOf("disconnect"), client.calls)
+        stop()
+        BydCarPlayCall.end()
+        start(owner = Any(), callsOnly = true)
+        idle(10_000)
+        carPlayCall(4)
+        idle(120_000)
+        assertEquals(listOf("disconnect"), client.calls)
+        carPlayCall(0)
+        idle(8_100)
+        assertEquals(listOf("disconnect", "connect"), client.calls)
+    }
+
+    @Test
+    fun callsOnlyRespectsADriverWhoDisconnectsThePhoneAfterItCameBack() {
+        callWhoseLinkStaysAway()
+        client.up += phoneDevice
+        link(BluetoothProfile.STATE_CONNECTED)
+        client.up.clear()
+        link(BluetoothProfile.STATE_DISCONNECTED)
+        idle(120_000)
+        stop()
+        idle(20_100)
+        assertEquals(taken + givenBack, client.calls)
+    }
+
+    @Test
     fun callsOnlyKeepsALinkThatCameBackBeforeTheNextSession() {
         callWhoseLinkStaysAway()
         // The process ends before DiPlay saw the link again; the car connects it by itself.

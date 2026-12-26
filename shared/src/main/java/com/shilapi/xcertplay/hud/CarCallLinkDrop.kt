@@ -239,6 +239,9 @@ internal class CarCallLinkGuard(private val journal: CarCallLinkJournal) {
         }
     }
 
+    /** The dropped link is up again. If the driver disconnects it now, DiPlay must not bring it back. */
+    fun seenUp() = clear()
+
     private fun clear() {
         runCatching { journal.write(null) }
     }
@@ -439,8 +442,9 @@ object CarCallLinkDrop {
             takenAt = SystemClock.elapsedRealtime()
             checkTakenCall()
         } else {
-            // Nothing is held off, so at most a reconnect was never confirmed.
-            checkReconnected()
+            // Nothing is held off, so at most a reconnect was never confirmed. A call may run even so,
+            // and the iPhone needs time to report it.
+            main.postDelayed(reconnectCheck, UNSEEN_CALL_MILLIS)
         }
         withProxy { if (owner === session) onCarCalls(it) }
     }
@@ -510,7 +514,11 @@ object CarCallLinkDrop {
         withProxy { open ->
             val appContext = app
             if (owner !== session || taken || appContext == null) return@withProxy
-            giveBack(ProxyLink(appContext, open), CarCallLinkGuard(journal(appContext)))
+            main.removeCallbacks(reconnectCheck)
+            val guard = CarCallLinkGuard(journal(appContext))
+            // A link that comes up in the middle of a call can take that call to the car.
+            if (guard.pending() && callRuns(open)) main.postDelayed(reconnectCheck, RECONNECT_CHECK_MILLIS)
+            else giveBack(ProxyLink(appContext, open), guard)
         }
     }
 
@@ -712,6 +720,8 @@ object CarCallLinkDrop {
                                     withProxy {
                                         if (owner != null && taken && !capped && callRuns(it)) takeCall(it)
                                     }
+                                } else if (!taken && state == BluetoothProfile.STATE_CONNECTED) {
+                                    CarCallLinkGuard(journal(context.applicationContext)).seenUp()
                                 }
                             } else if (state == BluetoothProfile.STATE_CONNECTED) dropNow() else scheduleDrop()
                         }
