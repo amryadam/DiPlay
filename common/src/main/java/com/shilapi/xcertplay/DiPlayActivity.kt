@@ -2513,12 +2513,19 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 markReconnectNeeded()
             }
             if (MonjaroHeadUnit.detected) {
-                toggle(card, getString(R.string.settings_monjaro_car_call_link_drop),
-                    getString(R.string.settings_monjaro_car_call_link_drop_description),
-                    AirPlayPersistence.loadCarCallLinkDrop(this)) {
-                    AirPlayPersistence.saveCarCallLinkDrop(this, it)
-                    markReconnectNeeded()
+                choice(card, getString(R.string.settings_monjaro_car_phone), listOf(
+                    getString(R.string.settings_monjaro_car_phone_connected),
+                    getString(R.string.settings_monjaro_car_phone_calls_only),
+                    getString(R.string.settings_monjaro_car_phone_off),
+                ), when {
+                    !AirPlayPersistence.loadCarCallLinkDrop(this) -> 0
+                    AirPlayPersistence.loadCarCallLinkCallsOnly(this) -> 1
+                    else -> 2
+                }) { chosen ->
+                    AirPlayPersistence.saveCarCallLinkDrop(this, chosen != 0)
+                    AirPlayPersistence.saveCarCallLinkCallsOnly(this, chosen != 2)
                 }
+                card.addView(choiceNote(getString(R.string.settings_monjaro_car_phone_description)))
                 toggle(card, getString(R.string.settings_monjaro_call_mode),
                     getString(R.string.settings_monjaro_call_mode_description),
                     AirPlayPersistence.loadMonjaroCallMode(this)) {

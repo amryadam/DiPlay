@@ -122,6 +122,15 @@ class MonjaroWirelessIpv4OnlyTest {
     }
 
     @Test
+    fun theCarsPhoneStaysConnectedBetweenCallsUnlessTheDriverChoseOtherwise() {
+        val airPlayPrefs = app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
+        airPlayPrefs.edit().clear().commit()
+        assertTrue(CarPlayController.carCallLinkCallsOnly(airPlayPrefs))
+        airPlayPrefs.edit().putBoolean("car_call_link_calls_only", false).commit()
+        assertFalse(CarPlayController.carCallLinkCallsOnly(airPlayPrefs))
+    }
+
+    @Test
     fun theControllerPausesTheCarsWifiSearchBesideTheMonjaroHotspotOnlyWhenTheDriverChoseIt() {
         val airPlayPrefs = app.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
         airPlayPrefs.edit().clear().commit()

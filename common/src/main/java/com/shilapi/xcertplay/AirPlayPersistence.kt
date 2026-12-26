@@ -95,6 +95,7 @@ object AirPlayPersistence {
     private const val KEY_CAR_MUSIC_LINK_DROP = "car_music_link_drop"
     /** Read by CarPlayController under the same name. */
     private const val KEY_CAR_CALL_LINK_DROP = "car_call_link_drop"
+    private const val KEY_CAR_CALL_LINK_CALLS_ONLY = "car_call_link_calls_only"
     private const val KEY_MONJARO_CALL_MODE = "monjaro_call_mode"
     private const val KEY_CALL_ECHO_CANCELLATION = "call_echo_cancellation"
     private const val KEY_CALL_VOICE_FILTER = "call_voice_filter"
@@ -933,6 +934,14 @@ object AirPlayPersistence {
 
     fun saveCarCallLinkDrop(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_CALL_LINK_DROP, enabled).apply()
+    }
+
+    /** With [loadCarCallLinkDrop]: drop the link only for a CarPlay call, so the car's own contacts work. */
+    fun loadCarCallLinkCallsOnly(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CAR_CALL_LINK_CALLS_ONLY, true)
+
+    fun saveCarCallLinkCallsOnly(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CAR_CALL_LINK_CALLS_ONLY, enabled).apply()
     }
 
     /** Experimental Monjaro KX11 CarPlay call focus, playback route and cabin call microphone; off by default. */

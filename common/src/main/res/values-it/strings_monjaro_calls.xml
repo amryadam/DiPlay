@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_monjaro_car_call_link_drop">Scollega il telefono Bluetooth dell\'auto durante CarPlay (sperimentale)</string>
-    <string name="settings_monjaro_car_call_link_drop_description">Su alcune unità una chiamata in arrivo squilla sia sul telefono Bluetooth dell\'auto sia su CarPlay, e l\'auto prende l\'audio della chiamata. Con questa opzione, DiPlay scollega il collegamento telefonico Bluetooth con l\'iPhone di questa sessione mentre CarPlay è attivo e lo ripristina al termine di CarPlay, o alla prossima apertura di DiPlay se l\'unità si spegne prima. Non scollega mai il collegamento durante una chiamata in corso. L\'abbinamento e i contatti restano. Non fa nulla se l\'audio di CarPlay passa dal Bluetooth dell\'auto. Via cavo usa l\'iPhone scelto in DiPlay. Ha effetto alla prossima connessione.</string>
+    <string name="settings_monjaro_car_phone">Telefono Bluetooth dell\'auto durante CarPlay (sperimentale)</string>
+    <string name="settings_monjaro_car_phone_connected">Sempre connesso</string>
+    <string name="settings_monjaro_car_phone_calls_only">Scollega solo per le chiamate in arrivo</string>
+    <string name="settings_monjaro_car_phone_off">Scollega durante CarPlay</string>
+    <string name="settings_monjaro_car_phone_description">I contatti e il tastierino dell\'auto richiedono il suo telefono Bluetooth. Una chiamata CarPlay può allora squillare in entrambi i posti e l\'auto può prenderne l\'audio. «Scollega solo per le chiamate in arrivo» mantiene i contatti dell\'auto: DiPlay scollega il telefono dell\'auto quando arriva una chiamata e lo ricollega al termine. DiPlay non tocca le chiamate che fai tu né quelle già in corso. L\'abbinamento resta. Non fa nulla se l\'audio di CarPlay passa dal Bluetooth dell\'auto.</string>
     <string name="settings_monjaro_call_mode">Audio e microfono chiamate CarPlay Monjaro (sperimentale)</string>
     <string name="settings_monjaro_call_mode_description">Usa il focus telefonico CarPlay, il percorso di riproduzione chiamate e il microfono dell\'abitacolo della Geely Monjaro KX11 al posto del percorso chiamate standard di Android. Se l\'unità rifiuta una parte, DiPlay torna al percorso standard nella stessa chiamata, ma su alcuni firmware le chiamate possono restare senza audio: disattiva questa opzione se succede. Ha effetto dalla prossima chiamata.</string>
 </resources>

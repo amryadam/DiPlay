@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_monjaro_car_call_link_drop">CarPlay 期間中斷車機藍牙電話（實驗性）</string>
-    <string name="settings_monjaro_car_call_link_drop_description">在部分車機上，來電會在車機自帶藍牙電話與 CarPlay 兩處同時響鈴，並由車機接管通話聲音。開啟後，CarPlay 執行期間 DiPlay 會中斷與本次工作階段 iPhone 的藍牙電話連線，並在 CarPlay 結束後恢復；若車機在此之前關機，則會在下次開啟 DiPlay 時恢復。通話進行中絕不中斷連線。配對與聯絡人均保持不變。CarPlay 音訊透過車機藍牙播放時不起作用。有線連線時使用在 DiPlay 中選擇的 iPhone。下次連線時生效。</string>
+    <string name="settings_monjaro_car_phone">CarPlay 期間的車機藍牙電話（實驗性）</string>
+    <string name="settings_monjaro_car_phone_connected">一律連線</string>
+    <string name="settings_monjaro_car_phone_calls_only">僅在來電時中斷</string>
+    <string name="settings_monjaro_car_phone_off">CarPlay 期間中斷</string>
+    <string name="settings_monjaro_car_phone_description">車機自帶的聯絡人和撥號需要車機藍牙電話。此時 CarPlay 來電可能在兩處同時響鈴，車機也可能接管通話聲音。「僅在來電時中斷」可讓車機聯絡人繼續使用：有來電時，DiPlay 會中斷車機電話，並在通話結束後重新連線。DiPlay 不會干預您撥出的通話和進行中的通話。配對保持不變。CarPlay 音訊透過車機藍牙播放時不起作用。</string>
     <string name="settings_monjaro_call_mode">Monjaro CarPlay 通話音訊與麥克風（實驗性）</string>
     <string name="settings_monjaro_call_mode_description">使用 Geely Monjaro KX11 的 CarPlay 電話焦點、通話播放通道與車內通話麥克風，取代 Android 標準通話路徑。若車機拒絕其中任何部分，DiPlay 會在同一通電話內自動退回標準通話路徑，但在部分韌體上通話仍可能無聲，若發生此情況請關閉此項。下次通話時生效。</string>
 </resources>

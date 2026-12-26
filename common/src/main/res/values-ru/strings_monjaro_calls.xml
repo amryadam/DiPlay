@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_monjaro_car_call_link_drop">Отключать Bluetooth-телефон автомобиля при CarPlay (экспериментально)</string>
-    <string name="settings_monjaro_car_call_link_drop_description">На некоторых головных устройствах входящий звонок приходит одновременно на Bluetooth-телефон автомобиля и в CarPlay, и автомобиль забирает звук вызова. Когда параметр включён, DiPlay на время CarPlay отключает Bluetooth-соединение телефона с iPhone этой сессии и возвращает его после завершения CarPlay или при следующем запуске DiPlay, если головное устройство выключится раньше. Никогда не разрывает соединение во время идущего звонка. Сопряжение и контакты сохраняются. Ничего не делает, если звук CarPlay идёт через Bluetooth автомобиля. При подключении кабелем используется iPhone, выбранный в DiPlay. Применяется при следующем подключении.</string>
+    <string name="settings_monjaro_car_phone">Bluetooth-телефон автомобиля во время CarPlay (экспериментально)</string>
+    <string name="settings_monjaro_car_phone_connected">Всегда подключён</string>
+    <string name="settings_monjaro_car_phone_calls_only">Отключать только при входящих звонках</string>
+    <string name="settings_monjaro_car_phone_off">Отключать во время CarPlay</string>
+    <string name="settings_monjaro_car_phone_description">Контактам и набору номера в автомобиле нужен его Bluetooth-телефон. Тогда звонок CarPlay может звучать в обоих местах, а автомобиль может забрать его звук. «Отключать только при входящих звонках» сохраняет контакты автомобиля: DiPlay отключает телефон автомобиля, когда поступает звонок, и подключает его после звонка. Исходящие и уже идущие звонки DiPlay не трогает. Сопряжение сохраняется. Ничего не делает, если звук CarPlay идёт через Bluetooth автомобиля.</string>
     <string name="settings_monjaro_call_mode">Звук звонков и микрофон CarPlay для Monjaro (экспериментально)</string>
     <string name="settings_monjaro_call_mode_description">Использует телефонный фокус CarPlay, маршрут воспроизведения звонков и штатный салонный микрофон Geely Monjaro KX11 вместо стандартного пути звонков Android. При отказе головного устройства DiPlay в том же звонке возвращается к стандартному пути, но на некоторых прошивках звонки могут остаться без звука — отключите параметр, если это произойдёт. Применяется со следующего звонка.</string>
 </resources>
