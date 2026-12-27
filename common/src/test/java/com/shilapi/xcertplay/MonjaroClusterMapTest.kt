@@ -515,6 +515,66 @@ class MonjaroClusterMapTest {
         assertTrue(ended())
     }
 
+    private fun connectWithClusterDisplay() {
+        ShadowBuild.setProduct("kx11_high")
+        ShadowSettings.setCanDrawOverlays(true)
+        AirPlayPersistence.saveClusterMapEnabled(app, true)
+        assertEquals(1, addDisplay("Secondary"))
+        assertEquals(2, addDisplay("HDMI"))
+        MonjaroClusterMap.attach(app)
+        setConnected(true)
+    }
+
+    private fun setConnected(on: Boolean) {
+        CarPlayGlance.setConnected(on)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun send(action: String) {
+        app.sendBroadcast(Intent(action))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun sent(action: String) = shadowOf(app).broadcastIntents.count { it.action == action }
+
+    @Test
+    fun theDriverScreenShowsTheMapOnEveryConnectionWithoutAGesture() {
+        connectWithClusterDisplay()
+        assertEquals(1, sent("hud.AAMAP_SHOWN"))
+        assertTrue(MonjaroClusterMap.hasWindowForTest())
+
+        setConnected(false)
+        assertEquals(1, sent("hud.AAMAP_END"))
+        setConnected(true)
+        assertEquals(2, sent("hud.AAMAP_SHOWN"))
+    }
+
+    @Test
+    fun aMapTheDriverHidStaysHiddenUntilTheNextConnection() {
+        connectWithClusterDisplay()
+        send("hud.AAMAP_HIDE")
+        assertEquals(1, sent("hud.AAMAP_END"))
+        // The host reports the same connection again.
+        ReflectionHelpers.callInstanceMethod<Unit>(MonjaroClusterMap, "onConnected",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, sent("hud.AAMAP_SHOWN"))
+
+        setConnected(false)
+        assertEquals(1, sent("hud.AAMAP_END"))
+        setConnected(true)
+        assertEquals(2, sent("hud.AAMAP_SHOWN"))
+    }
+
+    @Test
+    fun theHudMapStillWaitsForTheDriver() {
+        MonjaroClusterMapSettings.saveMapTarget(app, MonjaroClusterMapSettings.TARGET_HUD)
+        connectWithClusterDisplay()
+        assertEquals(0, sent("hud.AAMAP_HUD_SHOWN"))
+        send("hud.AAMAP_SHOW")
+        assertEquals(1, sent("hud.AAMAP_HUD_SHOWN"))
+    }
+
     @Test
     fun onlyAStreamOfThePanelsShapeCountsAsThePanelStream() {
         for (percent in listOf(50, 75, 100, 125, 150)) {
