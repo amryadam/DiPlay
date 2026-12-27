@@ -109,6 +109,8 @@ internal object MonjaroClusterMap {
     @Volatile private var builtHud = false
 
     private var sessionConnected = false
+    /** This connection already put the map on the driver screen, so a driver who hides it is not overruled. */
+    private var autoShown = false
     private var connected = false
     private var wm: WindowManager? = null
     private var root: SoftEdgeFrame? = null
@@ -440,6 +442,10 @@ internal object MonjaroClusterMap {
             registerMapReceiver(ctx)
             BydNavigationOutputs.clusterUiFilter = uiFilter
             connected = true
+            if (!autoShown && !hudTarget(ctx)) {
+                autoShown = true
+                wanted = true
+            }
             create(ctx)
         }
     }
@@ -454,6 +460,7 @@ internal object MonjaroClusterMap {
             BydNavigationOutputs.clusterUiFilter = null
         }
         sessionConnected = false
+        autoShown = false
         connected = false
         val wasWanted = wanted
         val wasHud = builtHud
@@ -473,8 +480,8 @@ internal object MonjaroClusterMap {
 
     private fun onStreamActive(active: Boolean) {
         val ctx = app ?: return
-        if (!active || wanted || !connected || !active(ctx)) return
-        control(false)
+        if (!active || !connected || !active(ctx)) return
+        control(wanted)
     }
 
     private fun detectDisplay(context: Context): Boolean {

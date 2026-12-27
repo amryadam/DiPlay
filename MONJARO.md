@@ -42,7 +42,7 @@ Add a row here with every new change.
 | Car's phone during CarPlay | The car's own contacts need its Bluetooth phone, which makes CarPlay calls ring twice | `CarCallLinkDrop.kt` |
 | Call and voice fixes | Calls rang twice, and voice broke up after a Wi-Fi gap | `AndroidMediaSink.kt`, `MicrophoneUplink.kt` |
 | Wi-Fi beside the hotspot | The car must stay able to join the iPhone's hotspot during CarPlay | `CarPlayHostActivity.kt` |
-| Map and turns on the driver screen | Shows CarPlay's map and turn arrows through Mspeed | `MonjaroClusterMap*.kt`, `MonjaroTurnBroadcasts.kt` |
+| Map and turns on the driver screen | Shows CarPlay's map, by itself on every connection, and turn arrows through Mspeed | `MonjaroClusterMap*.kt`, `MonjaroTurnBroadcasts.kt` |
 | Geely branding | The car was shown as a BYD | `AirPlayPersistence.kt` |
 | Reopen when the iPhone returns | Disconnect also blocked a driver who had left and come back | `PhoneWakeHold.kt` |
 | Hotspot finder | Android searches too rarely to notice the iPhone's hotspot | `MonjaroHotspotFinder.kt` |
